@@ -110,10 +110,8 @@ namespace GridRoadBuilder.Game
                         var current = checker.Validate(source, perimeterRoad, interiorRoad,
                             validation.TerrainAdaptation, validation.AutoConnectRoads, validation.NodeRadius, validation.ConnectorLength,
                             validation.MaximumSlope, validation.TargetSlope, validation.Clearance, validation.CollectorRoad);
-                        if (current.Pipes?.Error != null) throw new InvalidOperationException(current.Pipes.Error);
-                        if (current.CapacityExceeded) throw new InvalidOperationException("路网容量或预算超限");
-                        if (current.BoundaryError != null || validation.BoundaryError != null)
-                            throw new InvalidOperationException(current.BoundaryError ?? validation.BoundaryError);
+                        if (current.BuildError != null || validation.BuildError != null)
+                            throw new InvalidOperationException(current.BuildError ?? validation.BuildError);
                         if (replay ? !validation.SameReplay(current) : !validation.SameSelection(current))
                             throw new InvalidOperationException("现场已变化，请重新预览");
                         if (!skipConflictingSegments && current.HasConflicts) throw new InvalidOperationException(current.SummaryText);

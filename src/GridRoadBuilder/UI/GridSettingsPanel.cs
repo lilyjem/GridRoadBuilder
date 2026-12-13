@@ -300,19 +300,9 @@ namespace GridRoadBuilder.UI
                             plan.VerticalRoads, plan.HorizontalRoads);
                         if (validation.HasConflicts)
                             _stageLabel.text = "按住空格冻结预览，悬停冲突路段查看原因";
-                        if (validation.Pipes?.Error != null)
+                        if (validation.BuildError != null)
                         {
-                            _costLabel.text = validation.Pipes.Error;
-                            _costLabel.textColor = new Color32(255, 100, 100, 255);
-                        }
-                        else if (validation.BoundaryError != null)
-                        {
-                            _costLabel.text = validation.BoundaryError;
-                            _costLabel.textColor = new Color32(255, 100, 100, 255);
-                        }
-                        else if (validation.CapacityExceeded)
-                        {
-                            _costLabel.text = "路网容量不足，请缩小范围 · 不扣费";
+                            _costLabel.text = validation.BuildError + " · 不扣费";
                             _costLabel.textColor = new Color32(255, 100, 100, 255);
                         }
                         else if (validation.HasConflicts && ModSettings.BlockOnCollision.value)

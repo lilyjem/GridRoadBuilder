@@ -162,6 +162,9 @@ namespace GridRoadBuilder.Game
         public bool CapacityExceeded;
         public bool CanAfford = true;
         internal string BoundaryError;
+        internal string CostError;
+        internal string BuildError => BoundaryError ?? Pipes?.Error ?? CostError ??
+            (CapacityExceeded ? "道路节点或路段容量不足，请缩小范围" : null);
         internal bool[] UnexpectedEnds;
         public string SummaryText = string.Empty;
 
@@ -180,6 +183,7 @@ namespace GridRoadBuilder.Game
                 hit = SegmentFlags[i];
             }
             if (hit == SegmentCollisionFlags.None) return null;
+            if (BuildError != null) return BuildError;
             var reasons = new List<string>();
             if ((hit & SegmentCollisionFlags.OutOfArea) != 0) reasons.Add("未解锁区域");
             if ((hit & SegmentCollisionFlags.OutsideSelection) != 0) reasons.Add("超出选区");
@@ -702,7 +706,7 @@ namespace GridRoadBuilder.Game
             int steepCount = 0;
             int roadOverlapCount = 0;
             int buildingOverlapCount = 0;
-            long totalCost = 0;
+            long? totalCost = 0;
 
             var matched = new List<ushort>();
             for (int i = 0; i < segCount; i++)
@@ -847,8 +851,9 @@ namespace GridRoadBuilder.Game
                 totalCost += EstimateSegmentCost(connRoad, from, to, hA - rawA, 0f);
             }
 
-            if (totalCost > int.MaxValue) result.CapacityExceeded = true;
-            result.EstimatedCost = totalCost > int.MaxValue ? int.MaxValue : (int)Math.Max(0L, totalCost);
+            if (!totalCost.HasValue) result.CostError = "无法获取有效道路造价，请更换道路类型";
+            else if (totalCost > int.MaxValue) result.CostError = "建造总价超限，请缩小范围";
+            else result.EstimatedCost = (int)totalCost.Value;
 
             EconomyManager em = Singleton<EconomyManager>.instance;
             if (em != null && result.EstimatedCost > 0)
@@ -956,6 +961,7 @@ namespace GridRoadBuilder.Game
             if (areaUnavailable) result.SummaryText = "无法确认可建造范围，请检查地图与区域模组。 " + result.SummaryText;
             result.SummaryText += GridConnectivity.Describe(plan, result.SegmentFlags, result.SegmentReuseExisting,
                 result.SnappedNodeIds, result.SplitTargetSegmentIds, result.SnappedPositions, result.AutoConnectors);
+            if (result.CostError != null) result.SummaryText = result.CostError;
             return result;
         }
 
@@ -987,7 +993,7 @@ namespace GridRoadBuilder.Game
             }
         }
 
-        public static int EstimateSegmentCost(
+        private static int? EstimateSegmentCost(
             NetInfo roadInfo,
             Vector3 startPos,
             Vector3 endPos,
@@ -996,17 +1002,17 @@ namespace GridRoadBuilder.Game
         {
             if (roadInfo == null || roadInfo.m_netAI == null)
             {
-                return 0;
+                return null;
             }
 
             try
             {
                 int cost = roadInfo.m_netAI.GetConstructionCost(startPos, endPos, startElevation, endElevation);
-                return cost > 0 ? cost : 0;
+                return cost >= 0 ? cost : (int?)null;
             }
             catch
             {
-                return 0;
+                return null;
             }
         }
 

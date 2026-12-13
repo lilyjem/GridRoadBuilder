@@ -86,6 +86,38 @@ namespace GridRoadBuilder.Tests.Simulation
         }
 
         [Fact]
+        public void ExplicitZeroConstructionCostCanBuild()
+        {
+            road.m_netAI.CostPerMeter=0;
+            Assert.True(Build());
+            Assert.Equal(100000,economy.Balance);
+            Assert.Equal(4,history.Peek().SegmentIds.Count);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void InvalidConstructionCostBlocksBeforeAllocation(bool throws)
+        {
+            road.m_netAI.CostPerMeter=-1;
+            road.m_netAI.ThrowCost=throws;
+            var preview=Preview();
+            Assert.False(Build(preview,true));
+            Assert.Contains("造价",preview.SummaryText);
+            Assert.Equal(0,net.NodeAttempts);
+            AssertUntouched();
+        }
+
+        [Fact]
+        public void BrokenQuoteOnSimulationThreadIsNotAFreeRoad()
+        {
+            road.m_netAI.CostPerMeter=0;
+            sim.BeforeAction=()=>road.m_netAI.ThrowCost=true;
+            Assert.False(Build());
+            AssertUntouched();
+        }
+
+        [Fact]
         public void ChargeOnlyBuiltRoads()
         {
             Assert.True(Build());

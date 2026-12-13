@@ -903,16 +903,9 @@ namespace GridRoadBuilder.Tool
                 UpdatePanelStatus();
                 return;
             }
-            if (_currentValidation?.BoundaryError != null || _currentValidation?.Pipes?.Error != null)
+            if (_currentValidation?.BuildError != null)
             {
-                _feedbackMessage = _currentValidation.BoundaryError ?? _currentValidation.Pipes.Error;
-                _feedbackIsError = true;
-                UpdatePanelStatus();
-                return;
-            }
-            if (_currentValidation != null && _currentValidation.CapacityExceeded)
-            {
-                _feedbackMessage = "道路节点或路段容量不足，请缩小范围";
+                _feedbackMessage = _currentValidation.BuildError;
                 _feedbackIsError = true;
                 UpdatePanelStatus();
                 return;

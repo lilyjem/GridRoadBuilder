@@ -73,7 +73,12 @@ public class RoadAI
         if (MaintenancePerCell<0) throw new InvalidOperationException();
         return MaintenancePerCell*(int)Math.Round(Vector3.Distance(a,b)/8);
     }
-    public int GetConstructionCost(Vector3 a, Vector3 b, float start, float end) => (int)Math.Round(Vector3.Distance(a,b)*CostPerMeter);
+    public bool ThrowCost;
+    public int GetConstructionCost(Vector3 a, Vector3 b, float start, float end)
+    {
+        if (ThrowCost) throw new InvalidOperationException();
+        return (int)Math.Round(Vector3.Distance(a,b)*CostPerMeter);
+    }
 }
 public class WaterPipeAI : RoadAI { }
 public class SimulationManager
