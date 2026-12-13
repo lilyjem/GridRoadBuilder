@@ -20,6 +20,7 @@ namespace GridRoadBuilder.Tests.Simulation
 
         public ConstructionTests()
         {
+            Singleton<GameAreaManager>.instance = new GameAreaManager();
             Singleton<TerrainManager>.instance = new TerrainManager();
             Singleton<ZoneManager>.instance = new ZoneManager();
         }

@@ -156,7 +156,7 @@ namespace GridRoadBuilder.UI
             _terrainAdaptButton.text = ModSettings.TerrainAdaptation.value ? "地形适配: 开" : "地形适配: 关";
 
             bool block = ModSettings.BlockOnCollision.value;
-            _collisionBlockButton.text = block ? "碰撞阻止建造: 开启 (On)" : "碰撞阻止建造: 仅警告";
+            _collisionBlockButton.text = block ? "碰撞阻止建造: 开启 (On)" : "跳过冲突路段，建造其余道路";
 
             int undoCount = _tool != null && _tool.History != null ? _tool.History.Count : 0;
             _undoButton.text = "撤销上次 (" + undoCount + ")";
@@ -212,9 +212,18 @@ namespace GridRoadBuilder.UI
                     if (validation != null)
                     {
                         int displayCost = validation.EstimatedCost / 100;
-                        if (validation.CanAfford)
+                        if (validation.HasConflicts)
+                            _stageLabel.text = "按住空格冻结预览，悬停冲突路段查看原因";
+                        if (validation.HasConflicts && ModSettings.BlockOnCollision.value)
                         {
-                            _costLabel.text = string.Format("预估费用: ₡{0:N0}", displayCost);
+                            _costLabel.text = "已阻止整批建造 · 不扣费";
+                            _costLabel.textColor = new Color32(255, 100, 100, 255);
+                        }
+                        else if (validation.CanAfford)
+                        {
+                            _costLabel.text = validation.HasConflicts
+                                ? string.Format("跳过 {0} 段 · 预估费用 ₡{1:N0}", validation.ConflictCount, displayCost)
+                                : string.Format("预估费用: ₡{0:N0}", displayCost);
                             _costLabel.textColor = new Color32(255, 220, 110, 255);
                         }
                         else

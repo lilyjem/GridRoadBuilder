@@ -249,6 +249,7 @@ namespace GridRoadBuilder.Tool
         {
             base.OnToolUpdate();
             DrainMainThreadActions();
+            ShowToolInfo(false, null, Vector3.zero);
 
             if (!IsMouseOverWorld())
             {
@@ -261,6 +262,14 @@ namespace GridRoadBuilder.Tool
                 return;
             }
 
+            if (_currentValidation != null && _currentValidation.HasConflicts && Input.GetKey(KeyCode.Space))
+            {
+                var reason = _currentValidation.ConflictNear(hitXZ, ModSettings.BlockOnCollision.value);
+                var point = new Vector3(hitXZ.X, 0, hitXZ.Z);
+                point.y = Singleton<TerrainManager>.instance.SampleRawHeightSmooth(point);
+                ShowToolInfo(reason != null, reason, point);
+                return;
+            }
             _cursorSnappedToRoad = false;
             if (ModSettings.AutoConnectRoads.value &&
                 (_stateMachine.Stage == GridDrawStage.Idle || _stateMachine.Stage == GridDrawStage.SelectingLength))
@@ -274,6 +283,8 @@ namespace GridRoadBuilder.Tool
             }
 
             float angleSnap = _cursorSnappedToRoad ? 0f : GetAngleSnapDegrees();
+            if (!_isBuilding && _stateMachine.Stage == GridDrawStage.SelectingWidth &&
+                !_stateMachine.HoverPoint.Equals(hitXZ)) _feedbackMessage = null;
             _stateMachine.UpdateHover(hitXZ, angleSnap);
 
             if (_stateMachine.Stage == GridDrawStage.SelectingWidth)
@@ -324,6 +335,11 @@ namespace GridRoadBuilder.Tool
 
             if (e.button == 0)
             {
+                if (Input.GetKey(KeyCode.Space) && _currentValidation != null && _currentValidation.HasConflicts)
+                {
+                    e.Use();
+                    return;
+                }
                 Vec2 hitXZ;
                 if (!TryGetTerrainPoint(out hitXZ))
                 {
@@ -476,7 +492,7 @@ namespace GridRoadBuilder.Tool
                     }
                     else if (hasConflict)
                     {
-                        segColor = errorColor;
+                        segColor = ModSettings.BlockOnCollision.value ? errorColor : new Color(1f, .46f, .08f, .5f);
                     }
                     else if (elev != SegmentElevationMode.Ground)
                     {

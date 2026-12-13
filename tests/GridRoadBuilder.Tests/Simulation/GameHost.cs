@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace UnityEngine
 {
-    public struct Vector2 { public Vector2(float x, float y) { } }
+    public struct Vector2 { public float x,y; public Vector2(float x, float y) { this.x=x; this.y=y; } }
     public struct Vector3
     {
         public float x, y, z;
@@ -76,8 +76,8 @@ public class TerrainManager
 {
     public float SampleRawHeightSmooth(Vector3 v) => 0;
     public float SampleRawHeightSmoothWithWater(Vector3 v, bool a, float b) => 0;
-    public bool Flooded;
-    public bool HasWater(Vector2 p) => Flooded;
+    public bool Flooded, WestWater;
+    public bool HasWater(Vector2 p) => Flooded || (WestWater && p.x < -5);
 }
 public class Array16<T> where T:struct
 {
@@ -102,8 +102,9 @@ public class BuildingManager { public Array16<Building> m_buildings = new Array1
 public class GameAreaManager
 {
     public bool IsUnlocked(int x, int z) => true;
+    public float MinX = -10000;
     public void GetAreaBounds(int x, int z,out float a,out float b,out float c,out float d)
-    { a=b=-10000; c=d=10000; }
+    { a=MinX; b=-10000; c=d=10000; }
 }
 public class EconomyManager
 {

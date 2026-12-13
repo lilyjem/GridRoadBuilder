@@ -93,6 +93,32 @@ namespace GridRoadBuilder.Game
         public bool CanAfford = true;
         public string SummaryText = string.Empty;
 
+        public string ConflictNear(Vec2 point, bool block)
+        {
+            float best = 16f * 16f;
+            SegmentCollisionFlags hit = SegmentCollisionFlags.None;
+            for (int i = 0; i < SegmentFlags.Length; i++)
+            {
+                if (SegmentFlags[i] == SegmentCollisionFlags.None) continue;
+                var seg = EffectivePlan.Segments[i];
+                float d = CollisionMath.PointToSegmentDistanceSq(point,
+                    SnappedPositions[seg.StartNodeIndex], SnappedPositions[seg.EndNodeIndex]);
+                if (d > best) continue;
+                best = d;
+                hit = SegmentFlags[i];
+            }
+            if (hit == SegmentCollisionFlags.None) return null;
+            var reasons = new List<string>();
+            if ((hit & SegmentCollisionFlags.OutOfArea) != 0) reasons.Add("未解锁区域");
+            if ((hit & SegmentCollisionFlags.Water) != 0) reasons.Add("水域");
+            if ((hit & SegmentCollisionFlags.TooSteep) != 0) reasons.Add("坡度过陡");
+            if ((hit & SegmentCollisionFlags.RoadOverlap) != 0) reasons.Add("道路重叠");
+            if ((hit & SegmentCollisionFlags.BuildingOverlap) != 0) reasons.Add("建筑冲突");
+            if ((hit & SegmentCollisionFlags.UnsafeGap) != 0) reasons.Add("无法安全补建");
+            return string.Join("、", reasons.ToArray()) + (block ? " · 阻止整批建造" :
+                string.Format(" · 跳过 {0} 段 · ₡{1:N0}", ConflictCount, EstimatedCost / 100));
+        }
+
         public bool HasConflicts
         {
             get { return ConflictCount > 0; }
@@ -511,24 +537,24 @@ namespace GridRoadBuilder.Game
                     }
 
                     float connHalfWidth = perimeterRoad != null ? perimeterRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
-                    Vec2 trimEnd = Vec2.Lerp(node.Position, existing.Position, 0.8f);
-                    SegmentCollisionFlags connObs = _spatialIndex.CheckSegmentCollision(node.Position, trimEnd, connHalfWidth);
-                    if ((connObs & SegmentCollisionFlags.BuildingOverlap) != 0)
-                    {
-                        continue;
-                    }
-
-                    Vec2 mid = Vec2.Lerp(node.Position, existing.Position, 0.5f);
-                    bool connWater = tm != null && HasWaterAt(tm, mid);
-                    SegmentElevationMode connMode = SegmentElevationMode.Ground;
-                    if (connWater)
+                    Vec2 mid = Vec2.Lerp(node.Position, existing.Position, .5f);
+                    if (_unlockedAreas.Count > 0 && (!IsInsideUnlockedArea(node.Position) ||
+                        !IsInsideUnlockedArea(mid) || !IsInsideUnlockedArea(existing.Position))) continue;
+                    if (Math.Abs(existing.Height - result.NodeHeights[i]) > MaxSlopeRatio * dist) continue;
+                    var connMode = SegmentElevationMode.Ground;
+                    if (tm != null && (HasWaterAt(tm, node.Position) || HasWaterAt(tm, mid) || HasWaterAt(tm, existing.Position)))
                     {
                         if (!terrainAdaptation || !RoadPrefabCatalog.SupportsElevationMode(perimeterRoad, SegmentElevationMode.Bridge))
-                        {
                             continue;
-                        }
                         connMode = SegmentElevationMode.Bridge;
+                        var bridge = RoadPrefabCatalog.ResolveEffectiveRoad(perimeterRoad, connMode);
+                        connHalfWidth = bridge.m_halfWidth;
+                        float level = tm.SampleRawHeightSmoothWithWater(new Vector3(mid.X,0,mid.Z), false, 0f);
+                        if ((result.NodeHeights[i] + existing.Height) * .5f < level + GridAutomation.DefaultBridgeClearanceMeters)
+                            continue;
                     }
+                    if (_spatialIndex.CheckSegmentCollision(node.Position, existing.Position, connHalfWidth,
+                        end: new RoadAttachment { NodeId = existing.NodeId }) != SegmentCollisionFlags.None) continue;
 
                     usedExistingNodes.Add(existing.NodeId);
                     result.AutoConnectors.Add(new ConnectorLink
@@ -717,6 +743,8 @@ namespace GridRoadBuilder.Game
                 result.SummaryText = "发现 " + result.ConflictCount + " 处碰撞 (" + string.Join(", ", reasons.ToArray()) + ")";
             }
 
+            result.SummaryText += GridConnectivity.Describe(plan, result.SegmentFlags, result.SegmentReuseExisting,
+                result.SnappedNodeIds, result.SplitTargetSegmentIds, result.SnappedPositions, result.AutoConnectors);
             return result;
         }
 
