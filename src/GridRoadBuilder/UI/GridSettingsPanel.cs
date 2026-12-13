@@ -84,7 +84,7 @@ namespace GridRoadBuilder.UI
             canFocus = true;
             isInteractive = true;
             width = 368f;
-            height = 611f;
+            height = 644f;
 
             UIView view = GetUIView();
             float viewW = view != null ? view.fixedWidth : 1920f;
@@ -212,6 +212,8 @@ namespace GridRoadBuilder.UI
                             _metricsLabel.text += string.Format("\n最佳跨度余量  横 {0:+0.##;-0.##;0}m  纵 {1:+0.##;-0.##;0}m",
                                 plan.RemainderX, plan.RemainderZ);
                         int displayCost = validation.EstimatedCost / 100;
+                        _metricsLabel.tooltip = string.Format("街区按相邻道路之间的间隔计数。计划纵向路 {0} 条，横向路 {1} 条，1 格为 8 米。",
+                            plan.Columns - (ModSettings.IncludePerimeter.value ? 0 : 2), plan.Rows - (ModSettings.IncludePerimeter.value ? 0 : 2));
                         if (validation.HasConflicts)
                             _stageLabel.text = "按住空格冻结预览，悬停冲突路段查看原因";
                         if (validation.CapacityExceeded)
@@ -385,6 +387,18 @@ namespace GridRoadBuilder.UI
             _cols.eventSelectedIndexChanged += (c, i) => SetFit(ModSettings.BlocksX, i);
             _rows.eventSelectedIndexChanged += (c, i) => SetFit(ModSettings.BlocksZ, i);
 
+            y += rowStep;
+            CreateLabel("总长/宽 米", 14, y+4, 85);
+            var length = NumberField(98, y);
+            var breadth = NumberField(178, y);
+            length.text = _tool.FixedLength.ToString();
+            breadth.text = _tool.FixedWidth.ToString();
+            length.eventTextSubmitted += (c,v) => CommitSpan(length, true);
+            breadth.eventTextSubmitted += (c,v) => CommitSpan(breadth, false);
+            var rotate = CreateSmallButton("旋转 90°", 258, y, 96, 27);
+            rotate.tooltip = "确定方向后绕起点旋转，保留绘制范围";
+            rotate.eventClick += (c,p) => _tool.RotateQuarter();
+
             // Toggle row 1: Auto Optimal Spacing | Include Perimeter
             y += rowStep + 3f;
             _autoSpacingButton = CreateWideButton("最佳间距: 开", 14f, y, halfBtnW, 28f);
@@ -489,6 +503,33 @@ namespace GridRoadBuilder.UI
             {
                 if (_tool != null) _tool.ResetDrawing();
             };
+        }
+
+        private UITextField NumberField(float x, float y)
+        {
+            var field = AddUIComponent<UITextField>();
+            field.relativePosition = new Vector3(x,y);
+            field.size = new Vector2(74,27);
+            field.normalBgSprite = "TextFieldPanel";
+            field.focusedBgSprite = "TextFieldPanel";
+            field.textScale = .85f;
+            field.textColor = Color.white;
+            field.selectOnFocus = true;
+            field.submitOnFocusLost = true;
+            field.tooltip = "16–17280 米，1 格为 8 米。0 跟随鼠标。固定尺寸优先于整格吸附。";
+            return field;
+        }
+
+        private void CommitSpan(UITextField field, bool length)
+        {
+            if (!int.TryParse(field.text, out int metres) || !GridSpec.ValidSpan(metres))
+            {
+                field.text = (length ? _tool.FixedLength : _tool.FixedWidth).ToString();
+                field.textColor = new Color32(255,125,100,255);
+                return;
+            }
+            field.textColor = Color.white;
+            _tool.SetDimensions(length ? metres : _tool.FixedLength, length ? _tool.FixedWidth : metres);
         }
 
         private void SetFit(ColossalFramework.SavedInt setting, int index)

@@ -40,7 +40,7 @@ namespace GridRoadBuilder.Core
             }
         }
 
-        public PrimaryClickOutcome HandlePrimaryClick(Vec2 worldXZ, float angleSnapDegrees)
+        public PrimaryClickOutcome HandlePrimaryClick(Vec2 worldXZ, float angleSnapDegrees, int fixedWidth = 0)
         {
             switch (Stage)
             {
@@ -70,7 +70,7 @@ namespace GridRoadBuilder.Core
                     Vec2 axisU = (PointB - PointA).Normalized;
                     Vec2 axisV = axisU.PerpendicularLeft;
                     float width = Math.Abs(Vec2.Dot(worldXZ - PointA, axisV));
-                    if (width < GridSpec.MinDragLengthMeters)
+                    if (fixedWidth == 0 && width < GridSpec.MinDragLengthMeters)
                     {
                         return PrimaryClickOutcome.None;
                     }

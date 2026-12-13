@@ -26,12 +26,18 @@ namespace GridRoadBuilder.Core
         public bool SwapAxes;
         public float PerimeterHalfWidth = DefaultRoadHalfWidthMeters;
         public int BlocksX, BlocksZ;
+        public int FixedLength, FixedWidth, QuarterTurns;
         public int SpacingXCells = DefaultSpacingXCells;
         public int SpacingZCells = DefaultSpacingZCells;
         public bool IncludePerimeter = true;
         public float MaxSegmentLengthMetersLimit = MaxSegmentLengthMeters;
         public float RoadHalfWidthMeters = DefaultRoadHalfWidthMeters;
         public float AngleSnapDegrees;
+
+        public static bool ValidSpan(int metres)
+        {
+            return metres == 0 || (metres >= MinDragLengthMeters && metres <= 17280);
+        }
 
         public static int ClampSpacing(int cells)
         {

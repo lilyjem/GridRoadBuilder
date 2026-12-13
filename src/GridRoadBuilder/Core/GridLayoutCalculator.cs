@@ -36,6 +36,8 @@ namespace GridRoadBuilder.Core
                 return GridPlan.Invalid("Grid specification is null");
             }
 
+            if (!GridSpec.ValidSpan(spec.FixedLength) || !GridSpec.ValidSpan(spec.FixedWidth))
+                return GridPlan.Invalid("请输入 16–17280 米，或填 0 跟随鼠标");
             Vec2 pointA = spec.OriginA;
             Vec2 pointB = SnapDirectionEndpoint(pointA, spec.LengthPointB, spec.AngleSnapDegrees);
             Vec2 deltaU = pointB - pointA;
@@ -50,7 +52,9 @@ namespace GridRoadBuilder.Core
 
             float signedWidth = Vec2.Dot(spec.WidthPointC - pointA, axisV);
             float widthSign = signedWidth >= 0f ? 1f : -1f;
-            float width = Math.Abs(signedWidth);
+            float width = spec.FixedWidth > 0 ? spec.FixedWidth : Math.Abs(signedWidth);
+            for (int i = 0; i < (spec.QuarterTurns & 3); i++) axisU = axisU.PerpendicularLeft;
+            axisV = axisU.PerpendicularLeft;
             if (width < GridSpec.MinDragLengthMeters)
             {
                 return GridPlan.Invalid("网格宽度至少需要 16 米");
@@ -70,6 +74,8 @@ namespace GridRoadBuilder.Core
 
             int colCount = uOffsets.Count;
             int rowCount = vOffsets.Count;
+            if (colCount * (long)rowCount > 40000)
+                return GridPlan.Invalid("街区过多，请缩小范围或增大间距");
 
             double rotDeg = Math.Atan2(axisU.Z, axisU.X) * (180.0 / Math.PI);
             rotDeg = ((rotDeg % 360.0) + 360.0) % 360.0;
@@ -151,6 +157,7 @@ namespace GridRoadBuilder.Core
         public static float PreviewWidth(GridSpec spec)
         {
             float width = Vec2.Dot(spec.WidthPointC - spec.OriginA, (spec.LengthPointB - spec.OriginA).Normalized.PerpendicularLeft);
+            if (spec.FixedWidth > 0) return width < 0 ? -spec.FixedWidth : spec.FixedWidth;
             if (spec.Fit != GridFit.Whole || Math.Abs(width) < GridSpec.MinDragLengthMeters) return width;
             float step = Step(spec, false), delta = EdgeDelta(spec);
             return Math.Sign(width) * (NearestCount(Math.Abs(width), step, delta) * step + 2 * delta);
@@ -183,9 +190,11 @@ namespace GridRoadBuilder.Core
 
         public static List<float> AxisOffsets(GridSpec spec, bool horizontal, float totalSpan)
         {
+            int fixedSpan = horizontal ? spec.FixedLength : spec.FixedWidth;
+            if (fixedSpan > 0) totalSpan = fixedSpan;
             float spacing = Step(spec, horizontal);
             float delta = EdgeDelta(spec);
-            if (spec.Fit != GridFit.Free)
+            if (spec.Fit == GridFit.Equal || (spec.Fit == GridFit.Whole && fixedSpan == 0))
             {
                 int count = horizontal ? spec.BlocksX : spec.BlocksZ;
                 if (count <= 0 || spec.Fit == GridFit.Whole)

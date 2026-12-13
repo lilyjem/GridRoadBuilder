@@ -34,6 +34,9 @@ namespace GridRoadBuilder.Tool
         private bool _isBuilding;
         private BuildControl _activeBuild;
         private bool _cursorSnappedToRoad;
+        public int FixedLength { get; private set; }
+        public int FixedWidth { get; private set; }
+        private int _turns;
         private float _previewWidth;
         private GridFit _previewFit;
         private float _nextWorldCheck;
@@ -117,6 +120,7 @@ namespace GridRoadBuilder.Tool
             _catalog.Refresh();
             ApplyOptimalSpacingIfEnabled();
             _collisionChecker.RefreshSnapshot();
+            _turns = 0;
             _stateMachine.Reset();
             _currentPlan = null;
             _currentValidation = null;
@@ -134,6 +138,7 @@ namespace GridRoadBuilder.Tool
         protected override void OnDisable()
         {
             if (_activeBuild != null) _activeBuild.Cancelled = true;
+            _turns = 0;
             _stateMachine.Reset();
             _currentPlan = null;
             _currentValidation = null;
@@ -178,8 +183,23 @@ namespace GridRoadBuilder.Tool
             ToolsModifierControl.SetTool<DefaultTool>();
         }
 
+        public void SetDimensions(int length, int width)
+        {
+            FixedLength = length;
+            FixedWidth = width;
+            NotifySettingsChanged();
+        }
+
+        public void RotateQuarter()
+        {
+            if (_stateMachine.Stage != GridDrawStage.SelectingWidth) return;
+            _turns = (_turns + 1) % 4;
+            NotifySettingsChanged();
+        }
+
         public void ResetDrawing()
         {
+            _turns = 0;
             _stateMachine.Reset();
             _currentPlan = null;
             _currentValidation = null;
@@ -296,9 +316,30 @@ namespace GridRoadBuilder.Tool
             if (_stateMachine.Stage == GridDrawStage.SelectingWidth)
             {
                 RecomputePreview(!stale);
+                if (_currentPlan != null && _currentPlan.IsValid)
+                {
+                    var p = _currentPlan;
+                    ShowAt(hitXZ, string.Format("{0:0.#} × {1:0.#} 米 · {2:0.#}°\n{3} 列 × {4} 行街区",
+                        p.LengthMeters, p.WidthMeters, p.RotationDegrees, p.Columns - 1, p.Rows - 1));
+                }
+            }
+            else if (_stateMachine.Stage == GridDrawStage.SelectingLength)
+            {
+                Vec2 delta = _stateMachine.HoverPoint - _stateMachine.PointA;
+                var ticks = GridLayoutCalculator.AxisOffsets(CurrentSpec(), true, delta.Length);
+                if (delta.Length >= GridSpec.MinDragLengthMeters && ticks.Count > 1)
+                    ShowAt(hitXZ, string.Format("{0:0.#} 米 · {1:0.#}° · {2} 列街区",
+                        ticks[ticks.Count - 1], (Math.Atan2(delta.Z,delta.X)*180/Math.PI+360)%360, ticks.Count-1));
             }
 
             UpdatePanelStatus();
+        }
+
+        private void ShowAt(Vec2 xz, string text)
+        {
+            var point = new Vector3(xz.X, 0, xz.Z);
+            point.y = Singleton<TerrainManager>.instance.SampleRawHeightSmooth(point);
+            ShowToolInfo(true, text, point);
         }
 
         protected override void OnToolGUI(Event e)
@@ -376,7 +417,7 @@ namespace GridRoadBuilder.Tool
                 }
 
                 float angleSnap = snapped ? 0f : GetAngleSnapDegrees();
-                PrimaryClickOutcome outcome = _stateMachine.HandlePrimaryClick(hitXZ, angleSnap);
+                PrimaryClickOutcome outcome = _stateMachine.HandlePrimaryClick(hitXZ, angleSnap, FixedWidth);
 
                 if (outcome == PrimaryClickOutcome.LockedA || outcome == PrimaryClickOutcome.LockedB)
                 {
@@ -396,6 +437,7 @@ namespace GridRoadBuilder.Tool
             {
                 if (_stateMachine.HandleSecondaryClick())
                 {
+                    _turns = 0;
                     _currentPlan = null;
                     _currentValidation = null;
                     _feedbackMessage = null;
@@ -626,6 +668,7 @@ namespace GridRoadBuilder.Tool
             GridZoneMode zoneMode = GridAutomation.ClampZoneMode(ModSettings.AutoZoneMode.value);
             bool skipConflicting = !blockOnCollision;
 
+            _turns = 0;
             _stateMachine.Reset();
             _currentPlan = null;
             _currentValidation = null;
@@ -675,6 +718,7 @@ namespace GridRoadBuilder.Tool
             {
                 Fit = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
                     ? GridFit.Whole : (GridFit)Mathf.Clamp(ModSettings.Fit.value, 0, 2),
+                FixedLength = FixedLength, FixedWidth = FixedWidth, QuarterTurns = _turns,
                 AutoSpacing = ModSettings.AutoOptimalSpacing.value,
                 SwapAxes = ModSettings.SwapAxes.value,
                 PerimeterHalfWidth = _catalog.PerimeterRoad != null ? _catalog.PerimeterRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters,
