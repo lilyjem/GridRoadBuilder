@@ -34,6 +34,7 @@ namespace ColossalFramework
 public class ModSettings
 {
     public static ModSettings PerimeterRoadName = new ModSettings(), InteriorRoadName = new ModSettings();
+    public static ModSettings CollectorRoadName = new ModSettings();
     public static ModSettings Favorites = new ModSettings();
     public string value;
 }
@@ -64,13 +65,13 @@ public class NetInfo
 public class RoadAI
 {
     public NetInfo m_bridgeInfo, m_elevatedInfo;
-    public int MaintenancePerCell=25;
+    public int MaintenancePerCell=25, CostPerMeter=100;
     public int GetMaintenanceCost(Vector3 a,Vector3 b)
     {
         if (MaintenancePerCell<0) throw new InvalidOperationException();
         return MaintenancePerCell*(int)Math.Round(Vector3.Distance(a,b)/8);
     }
-    public int GetConstructionCost(Vector3 a, Vector3 b, float start, float end) => (int)Math.Round(Vector3.Distance(a,b)*100);
+    public int GetConstructionCost(Vector3 a, Vector3 b, float start, float end) => (int)Math.Round(Vector3.Distance(a,b)*CostPerMeter);
 }
 public class SimulationManager
 {

@@ -72,14 +72,14 @@ namespace GridRoadBuilder.Game
                         checker.RefreshSnapshot();
                         var current = checker.Validate(validation.SourcePlan, perimeterRoad, interiorRoad,
                             validation.TerrainAdaptation, validation.AutoConnectRoads, validation.NodeRadius, validation.ConnectorLength,
-                            validation.MaximumSlope, validation.TargetSlope, validation.Clearance);
+                            validation.MaximumSlope, validation.TargetSlope, validation.Clearance, validation.CollectorRoad);
                         if (!validation.SameSelection(current)) throw new InvalidOperationException("现场已变化，请重新预览");
                         if (!skipConflictingSegments && current.HasConflicts) throw new InvalidOperationException(current.SummaryText);
                         if (current.BuildSegments.Count == 0 && (zoneMode == GridZoneMode.None || current.ReusedRoads.Count == 0))
                             throw new InvalidOperationException("没有可新建的路段");
                         tx.CheckCapacity(current);
                         total = current.BuildSegments.Count + current.AutoConnectors.Count;
-                        steps = Build(tx, current.EffectivePlan, current, perimeterRoad, interiorRoad, zoneMode, zoneOutside);
+                        steps = Build(tx, current.EffectivePlan, current, perimeterRoad, zoneMode, zoneOutside);
                     }
                     else if (sim.m_currentBuildIndex != buildIndex)
                         throw new InvalidOperationException("分批建造期间城市发生变化，请重新预览");
@@ -112,7 +112,7 @@ namespace GridRoadBuilder.Game
         }
 
         private static IEnumerator<int> Build(RoadTransaction tx, GridPlan plan, GridValidationResult selection,
-            NetInfo perimeter, NetInfo interior, GridZoneMode zone, bool zoneOutside)
+            NetInfo perimeter, GridZoneMode zone, bool zoneOutside)
         {
             var nm = Singleton<NetManager>.instance;
             var zm = Singleton<ZoneManager>.instance;
@@ -125,7 +125,7 @@ namespace GridRoadBuilder.Game
             {
                 var seg = plan.Segments[i];
                 var mode = selection.SegmentElevations[i];
-                var info = RoadPrefabCatalog.ResolveEffectiveRoad(seg.IsPerimeter ? perimeter : interior, mode);
+                var info = selection.SegmentRoads[i];
                 types.Add(info);
                 outer.Add(seg.IsPerimeter);
                 elevations.Add(mode);

@@ -13,6 +13,7 @@ namespace GridRoadBuilder.Tests.Simulation
         {
             PrefabCollection<NetInfo>.Assets=new[]{wide,basic};
             ModSettings.Favorites.value="";
+            ModSettings.CollectorRoadName.value="";
             ModSettings.InteriorRoadName.value="Basic Road";
             ModSettings.PerimeterRoadName.value="Basic Road";
             catalog.Refresh();
@@ -39,6 +40,16 @@ namespace GridRoadBuilder.Tests.Simulation
             Assert.Same(basic,catalog.InteriorRoad);
             Assert.False(catalog.Pick(new NetInfo(),false));
             Assert.Same(basic,catalog.InteriorRoad);
+        }
+
+        [Fact]
+        public void CollectorChoiceSurvivesRefreshIndependently()
+        {
+            catalog.SelectCollectorIndex(Assert.Single(catalog.Search("林荫",false)));
+            catalog.Refresh();
+            Assert.Same(wide,catalog.CollectorRoad);
+            Assert.Same(basic,catalog.InteriorRoad);
+            Assert.Same(basic,catalog.PerimeterRoad);
         }
 
         [Fact]

@@ -66,6 +66,10 @@ namespace GridRoadBuilder
             true,
             true);
 
+        public static readonly SavedString CollectorRoadName = new SavedString("GridRoadBuilder_CollectorRoad", SettingsFileName, "", true);
+        public static readonly SavedInt CollectorEveryRow = new SavedInt("GridRoadBuilder_CollectorRow", SettingsFileName, 0, true);
+        public static readonly SavedInt CollectorEveryColumn = new SavedInt("GridRoadBuilder_CollectorCol", SettingsFileName, 0, true);
+        public static readonly SavedInt LocalAccessEvery = new SavedInt("GridRoadBuilder_LocalAccess", SettingsFileName, 1, true);
         public static readonly SavedString Favorites = new SavedString("GridRoadBuilder_Favorites", SettingsFileName, "", true);
         public static readonly SavedString PerimeterRoadName = new SavedString(
             "GridRoadBuilder_PerimeterRoadName",

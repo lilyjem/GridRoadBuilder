@@ -25,6 +25,9 @@ namespace GridRoadBuilder.Core
         public bool AutoSpacing;
         public bool SwapAxes;
         public float PerimeterHalfWidth = DefaultRoadHalfWidthMeters;
+        public int CollectorEveryRow, CollectorEveryColumn;
+        public float CollectorHalfWidth = DefaultRoadHalfWidthMeters;
+        public int LocalAccessEvery = 1;
         public int BlocksX, BlocksZ;
         public int FixedLength, FixedWidth, QuarterTurns;
         public int SpacingXCells = DefaultSpacingXCells;

@@ -19,6 +19,8 @@ namespace GridRoadBuilder.Core
         internal GridSegment Copy() => (GridSegment)MemberwiseClone();
         public bool UnsafeGap;
         public bool IsPerimeter;
+        public bool IsCollector;
+        public int LineIndex;
         public bool IsHorizontal;
         public float LengthMeters;
     }

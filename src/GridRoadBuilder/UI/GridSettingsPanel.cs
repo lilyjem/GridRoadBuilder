@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ColossalFramework.UI;
 using GridRoadBuilder.Core;
 using GridRoadBuilder.Game;
@@ -15,6 +16,22 @@ namespace GridRoadBuilder.UI
         public static GridSettingsPanel Instance { get; private set; }
 
         private GridRoadTool _tool;
+        private readonly List<List<UIComponent>> _pages = new List<List<UIComponent>>();
+        private List<UIComponent> _buildingPage;
+        private UIDropDown _pageSelector, _collectorRoad, _rowPeriod, _columnPeriod, _accessPeriod;
+
+        private void BeginPage()
+        {
+            _buildingPage = new List<UIComponent>();
+            _pages.Add(_buildingPage);
+        }
+
+        private void ShowPage(int selected)
+        {
+            for (int i = 0; i < _pages.Count; i++)
+                foreach (var component in _pages[i]) component.isVisible = i == selected;
+        }
+
         private UIDropDown _perimeterRoadDropDown;
         private UIDropDown _interiorRoadDropDown;
         private UILabel _spacingXValueLabel;
@@ -141,6 +158,11 @@ namespace GridRoadBuilder.UI
                     _filter.tooltip = string.IsNullOrEmpty(catalog.Missing) ? "切换收藏筛选" : "缺失资产 " + catalog.Missing;
                     _outerStar.text = catalog.Favorite(catalog.PerimeterIndex) ? "★" : "☆";
                     _innerStar.text = catalog.Favorite(catalog.InteriorIndex) ? "★" : "☆";
+                    _collectorRoad.items = names;
+                    _collectorRoad.selectedIndex = catalog.CollectorIndex;
+                    _rowPeriod.selectedIndex = Mathf.Clamp(ModSettings.CollectorEveryRow.value, 0, 100);
+                    _columnPeriod.selectedIndex = Mathf.Clamp(ModSettings.CollectorEveryColumn.value, 0, 100);
+                    _accessPeriod.selectedIndex = Mathf.Clamp(ModSettings.LocalAccessEvery.value, 1, 100) - 1;
                     _perimeterRoadDropDown.items = _interiorRoadDropDown.items = choices;
                     _perimeterRoadDropDown.selectedIndex = Array.IndexOf(_matches,catalog.PerimeterIndex);
                     _interiorRoadDropDown.selectedIndex = Array.IndexOf(_matches,catalog.InteriorIndex);
@@ -294,7 +316,12 @@ namespace GridRoadBuilder.UI
             };
 
             UILabel title = AddUIComponent<UILabel>();
-            title.text = "Grid Road Builder v" + GridRoadBuilderMod.ModVersion;
+            title.text = "格网道路";
+            title.tooltip = "Grid Road Builder v" + GridRoadBuilderMod.ModVersion;
+            _pageSelector = CreateDropDown(101, 6, 138, 26);
+            _pageSelector.items = new[] { "基本绘制", "路网设置" };
+            _pageSelector.selectedIndex = 0;
+            _pageSelector.eventSelectedIndexChanged += (c, index) => ShowPage(index);
             title.textScale = 0.92f;
             title.textColor = new Color32(255, 214, 92, 255);
             title.relativePosition = new Vector3(14f, 11f);
@@ -338,6 +365,7 @@ namespace GridRoadBuilder.UI
             float valueW = rightBtnX - (controlX + 34f);
             float halfBtnW = (width - 36f) * 0.5f;
 
+            BeginPage();
             CreateLabel("搜索道路", 14, y+4, 80);
             _search = NumberField(98, y);
             _search.width = 162;
@@ -494,6 +522,11 @@ namespace GridRoadBuilder.UI
                 RefreshControls();
             };
 
+            BeginPage();
+            BuildNetworkPage();
+            _buildingPage = null;
+            ShowPage(0);
+
             // Status / live telemetry labels
             y += 36f;
             _stageLabel = CreateLabel("步骤 1/3: 左键点击起点 A (靠近已有路自动吸附)", 14f, y, width - 28f);
@@ -536,9 +569,40 @@ namespace GridRoadBuilder.UI
             };
         }
 
+        private UIDropDown Interval(string label, float y, ColossalFramework.SavedInt setting, bool canDisable)
+        {
+            CreateLabel(label, 14, y + 5, 153);
+            var menu = CreateDropDown(170, y, 184, 27);
+            var options = new string[canDisable ? 101 : 100];
+            for (int i = 0; i < options.Length; i++)
+                options[i] = canDisable ? (i == 0 ? "关闭" : "每 " + i + " 个街区")
+                    : (i == 0 ? "每条接入" : "每 " + (i + 1) + " 条接入");
+            menu.items = options;
+            menu.eventSelectedIndexChanged += (c, i) => { if (i >= 0) SetFit(setting, canDisable ? i : i + 1); };
+            return menu;
+        }
+
+        private void BuildNetworkPage()
+        {
+            CreateLabel("次干道", 14, 51, 80);
+            _collectorRoad = CreateDropDown(98, 46, 256, 27);
+            _collectorRoad.eventSelectedIndexChanged += (c, i) =>
+            {
+                if (_suppressDropdownEvents || _tool == null || i < 0) return;
+                _tool.Catalog.SelectCollectorIndex(i);
+                _tool.NotifySettingsChanged();
+            };
+            _rowPeriod = Interval("横向次干道", 79, ModSettings.CollectorEveryRow, true);
+            _columnPeriod = Interval("纵向次干道", 112, ModSettings.CollectorEveryColumn, true);
+            _accessPeriod = Interval("支路接入主干道", 145, ModSettings.LocalAccessEvery, false);
+            CreateLabel("青绿为主干道，紫色为次干道，绿色为支路", 14, 181, 340);
+            CreateLabel("接入间隔只计算支路，次干道始终接入。", 14, 203, 340);
+        }
+
         private UITextField NumberField(float x, float y)
         {
             var field = AddUIComponent<UITextField>();
+            _buildingPage?.Add(field);
             field.relativePosition = new Vector3(x,y);
             field.size = new Vector2(74,27);
             field.normalBgSprite = "TextFieldPanel";
@@ -590,6 +654,7 @@ namespace GridRoadBuilder.UI
         private UIDropDown CreateDropDown(float x, float y, float w, float h)
         {
             UIDropDown dd = AddUIComponent<UIDropDown>();
+            _buildingPage?.Add(dd);
             dd.size = new Vector2(w, h);
             dd.relativePosition = new Vector3(x, y);
             dd.normalBgSprite = "TextFieldPanel";
@@ -627,6 +692,7 @@ namespace GridRoadBuilder.UI
         private UILabel CreateLabel(string text, float x, float y, float w)
         {
             UILabel lbl = AddUIComponent<UILabel>();
+            _buildingPage?.Add(lbl);
             lbl.autoSize = false;
             lbl.size = new Vector2(w, 22f);
             lbl.relativePosition = new Vector3(x, y);
@@ -639,6 +705,7 @@ namespace GridRoadBuilder.UI
         private UIButton CreateSmallButton(string text, float x, float y, float w, float h)
         {
             UIButton btn = AddUIComponent<UIButton>();
+            _buildingPage?.Add(btn);
             btn.size = new Vector2(w, h);
             btn.relativePosition = new Vector3(x, y);
             btn.text = text;

@@ -579,10 +579,11 @@ namespace GridRoadBuilder.Tool
                     }
                     else
                     {
-                        segColor = seg.IsPerimeter ? perimeterColor : interiorColor;
+                        segColor = seg.IsPerimeter ? perimeterColor : seg.IsCollector ? new Color(.96f,.65f,1f,.9f) : interiorColor;
                     }
 
-                    float segWidth = seg.IsPerimeter ? perimWidth : interWidth;
+                    var actualRoad = _currentValidation?.SegmentRoads?[i];
+                    float segWidth = actualRoad != null ? actualRoad.m_halfWidth * 2f : seg.IsPerimeter ? perimWidth : interWidth;
                     DrawLine3D(
                         overlay,
                         cameraInfo,
@@ -751,6 +752,10 @@ namespace GridRoadBuilder.Tool
                 AutoSpacing = ModSettings.AutoOptimalSpacing.value,
                 SwapAxes = ModSettings.SwapAxes.value,
                 PerimeterHalfWidth = _catalog.PerimeterRoad != null ? _catalog.PerimeterRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters,
+                CollectorEveryRow = ModSettings.CollectorEveryRow.value,
+                CollectorEveryColumn = ModSettings.CollectorEveryColumn.value,
+                LocalAccessEvery = ModSettings.LocalAccessEvery.value,
+                CollectorHalfWidth = _catalog.CollectorRoad != null ? _catalog.CollectorRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters,
                 BlocksX = ModSettings.BlocksX.value,
                 BlocksZ = ModSettings.BlocksZ.value,
                 OriginA = _stateMachine.PointA,
@@ -811,7 +816,7 @@ namespace GridRoadBuilder.Tool
                     interRoad,
                     ModSettings.TerrainAdaptation.value,
                     connect, ModSettings.SnapRadius.value, ModSettings.ConnectorLength.value,
-                    ModSettings.MaximumSlope.value / 100f, ModSettings.TargetSlope.value / 100f, ModSettings.Clearance.value)
+                    ModSettings.MaximumSlope.value / 100f, ModSettings.TargetSlope.value / 100f, ModSettings.Clearance.value, _catalog.CollectorRoad)
                 : null;
             if (_currentValidation != null) _currentPlan = _currentValidation.EffectivePlan;
         }

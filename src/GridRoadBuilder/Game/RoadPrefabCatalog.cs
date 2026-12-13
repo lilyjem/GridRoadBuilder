@@ -17,7 +17,7 @@ namespace GridRoadBuilder.Game
         {
             get
             {
-                var saved = new[] { ModSettings.PerimeterRoadName.value, ModSettings.InteriorRoadName.value };
+                var saved = new[] { ModSettings.PerimeterRoadName.value, ModSettings.InteriorRoadName.value, ModSettings.CollectorRoadName.value };
                 var missing = saved.Concat(_favorites).Where(n => !string.IsNullOrEmpty(n) && FindByNameOrDefault(n,-1) < 0);
                 return string.Join("、", missing.Distinct().ToArray());
             }
@@ -56,6 +56,16 @@ namespace GridRoadBuilder.Game
         }
 
         public int PerimeterIndex { get; private set; }
+        public int CollectorIndex { get; private set; }
+        public NetInfo CollectorRoad => GetAt(CollectorIndex);
+
+        public void SelectCollectorIndex(int index)
+        {
+            if (index < 0 || index >= Count) return;
+            CollectorIndex = index;
+            ModSettings.CollectorRoadName.value = CollectorRoad.name;
+        }
+
         public int InteriorIndex { get; private set; }
 
         public NetInfo PerimeterRoad
@@ -98,6 +108,7 @@ namespace GridRoadBuilder.Game
 
             PerimeterIndex = FindByNameOrDefault(prevPerim, 0);
             InteriorIndex = FindByNameOrDefault(prevInter, 0);
+            CollectorIndex = FindByNameOrDefault(ModSettings.CollectorRoadName.value, InteriorIndex);
         }
 
         public void SelectNextPerimeter()

@@ -22,6 +22,8 @@ namespace GridRoadBuilder.Game
         internal Vector3[] SplitDirections;
         public readonly List<ConnectorLink> AutoConnectors = new List<ConnectorLink>();
         internal GridPlan SourcePlan, EffectivePlan;
+        internal NetInfo CollectorRoad;
+        internal NetInfo[] SegmentRoads;
         public float NodeRadius, ConnectorLength, MaximumSlope, TargetSlope, Clearance;
         public bool TerrainAdaptation;
         public bool AutoConnectRoads;
@@ -82,7 +84,7 @@ namespace GridRoadBuilder.Game
 
         internal bool SameSelection(GridValidationResult other)
         {
-            return EstimatedCost == other.EstimatedCost &&
+            return EstimatedCost == other.EstimatedCost && SegmentRoads.SequenceEqual(other.SegmentRoads) &&
                 SegmentFlags.SequenceEqual(other.SegmentFlags) && SegmentReuseExisting.SequenceEqual(other.SegmentReuseExisting) &&
                 SegmentElevations.SequenceEqual(other.SegmentElevations) && NodeHeights.SequenceEqual(other.NodeHeights) &&
                 SnappedNodeIds.SequenceEqual(other.SnappedNodeIds) && SnappedPositions.SequenceEqual(other.SnappedPositions) &&
@@ -378,7 +380,7 @@ namespace GridRoadBuilder.Game
             NetInfo interiorRoad,
             bool terrainAdaptation,
             bool autoConnectRoads, float nodeRadius = 14, float connectorLength = 36,
-            float maximumSlope = .25f, float targetSlope = .18f, float clearance = 8f)
+            float maximumSlope = .25f, float targetSlope = .18f, float clearance = 8f, NetInfo collectorRoad = null)
         {
             maximumSlope = Math.Max(.01f, Math.Min(.5f, maximumSlope));
             targetSlope = Math.Max(.01f, Math.Min(maximumSlope, targetSlope));
@@ -407,6 +409,7 @@ namespace GridRoadBuilder.Game
 
             if (interiorRoad == null) interiorRoad = perimeterRoad;
             if (perimeterRoad == null) perimeterRoad = interiorRoad;
+            result.CollectorRoad = collectorRoad ?? interiorRoad;
 
             TerrainManager tm = Singleton<TerrainManager>.instance;
             result.SourcePlan = plan;
@@ -619,6 +622,7 @@ namespace GridRoadBuilder.Game
             result.SegmentFlags = new SegmentCollisionFlags[segCount];
             result.SegmentReuseExisting = new bool[segCount];
 
+            result.SegmentRoads = new NetInfo[segCount];
             int outOfAreaCount = 0;
             int unsafeGapCount = 0;
             int unsupported = 0;
@@ -656,11 +660,12 @@ namespace GridRoadBuilder.Game
                     continue;
                 }
 
-                NetInfo baseRoad = seg.IsPerimeter ? perimeterRoad : interiorRoad;
+                NetInfo baseRoad = seg.IsPerimeter ? perimeterRoad : seg.IsCollector ? result.CollectorRoad : interiorRoad;
                 SegmentElevationMode elevMode = result.SegmentElevations[i];
                 bool canElevate = terrainAdaptation && RoadPrefabCatalog.SupportsElevationMode(baseRoad, elevMode);
 
                 NetInfo effectiveRoad = RoadPrefabCatalog.ResolveEffectiveRoad(baseRoad, elevMode);
+                result.SegmentRoads[i] = effectiveRoad;
                 float halfWidth = effectiveRoad != null ? effectiveRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
 
                 SegmentCollisionFlags flags = SegmentCollisionFlags.None;

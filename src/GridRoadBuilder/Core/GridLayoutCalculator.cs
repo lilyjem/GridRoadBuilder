@@ -111,37 +111,37 @@ namespace GridRoadBuilder.Core
                 }
             }
 
-            // Horizontal lines (along axisU, constant row)
-            for (int r = 0; r < rowCount; r++)
+            for (int axis = 0; axis < 2; axis++)
             {
-                bool isPerimeter = (r == 0 || r == rowCount - 1);
-                if (!spec.IncludePerimeter && isPerimeter)
+                bool horizontal = axis == 0;
+                int lastLine = (horizontal ? rowCount : colCount) - 1;
+                int blocks = (horizontal ? colCount : rowCount) - 1;
+                int period = horizontal ? spec.CollectorEveryRow : spec.CollectorEveryColumn;
+                int local = 0;
+                for (int line = 0; line <= lastLine; line++)
                 {
-                    continue;
-                }
-
-                for (int c = 0; c < colCount - 1; c++)
-                {
-                    int n0 = GetOrCreateIntersectionNode(plan, intersectionIds, pointA, axisU, signedAxisV, uOffsets, vOffsets, c, r);
-                    int n1 = GetOrCreateIntersectionNode(plan, intersectionIds, pointA, axisU, signedAxisV, uOffsets, vOffsets, c + 1, r);
-                    EmitSubdividedSegment(plan, n0, n1, isPerimeter, true, maxSegLen);
-                }
-            }
-
-            // Vertical lines (along signedAxisV, constant col)
-            for (int c = 0; c < colCount; c++)
-            {
-                bool isPerimeter = (c == 0 || c == colCount - 1);
-                if (!spec.IncludePerimeter && isPerimeter)
-                {
-                    continue;
-                }
-
-                for (int r = 0; r < rowCount - 1; r++)
-                {
-                    int n0 = GetOrCreateIntersectionNode(plan, intersectionIds, pointA, axisU, signedAxisV, uOffsets, vOffsets, c, r);
-                    int n1 = GetOrCreateIntersectionNode(plan, intersectionIds, pointA, axisU, signedAxisV, uOffsets, vOffsets, c, r + 1);
-                    EmitSubdividedSegment(plan, n0, n1, isPerimeter, false, maxSegLen);
+                    bool outer = line == 0 || line == lastLine;
+                    if (outer && !spec.IncludePerimeter) continue;
+                    bool collector = !outer && period > 0 && line % period == 0;
+                    if (!outer && !collector) local++;
+                    bool limit = !outer && !collector && spec.IncludePerimeter &&
+                        spec.LocalAccessEvery > 1 && local % spec.LocalAccessEvery != 0;
+                    int firstSegment = plan.Segments.Count;
+                    for (int step = 0; step < blocks; step++)
+                    {
+                        if (limit && (step == 0 || step == blocks - 1)) continue;
+                        int c = horizontal ? step : line;
+                        int r = horizontal ? line : step;
+                        int n0 = GetOrCreateIntersectionNode(plan, intersectionIds, pointA, axisU, signedAxisV, uOffsets, vOffsets, c, r);
+                        int n1 = GetOrCreateIntersectionNode(plan, intersectionIds, pointA, axisU, signedAxisV, uOffsets, vOffsets,
+                            c + (horizontal ? 1 : 0), r + (horizontal ? 0 : 1));
+                        EmitSubdividedSegment(plan, n0, n1, outer, horizontal, maxSegLen);
+                    }
+                    for (int i = firstSegment; i < plan.Segments.Count; i++)
+                    {
+                        plan.Segments[i].LineIndex = line;
+                        plan.Segments[i].IsCollector = collector;
+                    }
                 }
             }
 
@@ -159,13 +159,37 @@ namespace GridRoadBuilder.Core
             float width = Vec2.Dot(spec.WidthPointC - spec.OriginA, (spec.LengthPointB - spec.OriginA).Normalized.PerpendicularLeft);
             if (spec.FixedWidth > 0) return width < 0 ? -spec.FixedWidth : spec.FixedWidth;
             if (spec.Fit != GridFit.Whole || Math.Abs(width) < GridSpec.MinDragLengthMeters) return width;
-            float step = Step(spec, false), delta = EdgeDelta(spec);
-            return Math.Sign(width) * (NearestCount(Math.Abs(width), step, delta) * step + 2 * delta);
+            return Math.Sign(width) * Offset(spec, false, NearestCount(spec, false, Math.Abs(width)), true);
         }
 
-        private static int NearestCount(float span, float spacing, float delta)
+        // 内部次干道占用左右两个半宽。终点是边界时，即使序号恰好整除也不算次干道。
+        private static float Offset(GridSpec spec, bool alongU, int index, bool end)
         {
-            return Math.Max(1, (int)Math.Floor((span - 2 * delta) / spacing + .500001f));
+            float distance = index * Step(spec, alongU);
+            if (!spec.AutoSpacing) return distance;
+            float edge = spec.IncludePerimeter ? spec.PerimeterHalfWidth - spec.RoadHalfWidthMeters : 0;
+            distance += end ? 2 * edge : edge;
+            int period = alongU ? spec.CollectorEveryColumn : spec.CollectorEveryRow;
+            if (period > 0)
+            {
+                int halves = 2 * ((index - 1) / period);
+                if (!end && index % period == 0) halves++;
+                distance += halves * (spec.CollectorHalfWidth - spec.RoadHalfWidthMeters);
+            }
+            return distance;
+        }
+
+        private static int NearestCount(GridSpec spec, bool alongU, float span)
+        {
+            int lower = 1, upper = 2;
+            while (Offset(spec, alongU, upper, true) < span && upper < 32768) upper *= 2;
+            while (upper - lower > 1)
+            {
+                int mid = (lower + upper) / 2;
+                if (Offset(spec, alongU, mid, true) <= span) lower = mid;
+                else upper = mid;
+            }
+            return span - Offset(spec, alongU, lower, true) + .0001f >= Offset(spec, alongU, upper, true) - span ? upper : lower;
         }
 
         private static float Step(GridSpec spec, bool horizontal)
@@ -176,45 +200,39 @@ namespace GridRoadBuilder.Core
             return clearCells * GridSpec.CellSizeMeters + 2 * spec.RoadHalfWidthMeters;
         }
 
-        private static float EdgeDelta(GridSpec spec)
-        {
-            return spec.AutoSpacing && spec.IncludePerimeter ? spec.PerimeterHalfWidth - spec.RoadHalfWidthMeters : 0;
-        }
-
         private static float Remainder(GridSpec spec, bool horizontal, List<float> offsets)
         {
             if (!spec.AutoSpacing) return 0;
             int n = offsets.Count - 1;
-            return offsets[n] - (n * Step(spec, horizontal) + 2 * EdgeDelta(spec));
+            return offsets[n] - Offset(spec, horizontal, n, true);
         }
 
         public static List<float> AxisOffsets(GridSpec spec, bool horizontal, float totalSpan)
         {
             int fixedSpan = horizontal ? spec.FixedLength : spec.FixedWidth;
             if (fixedSpan > 0) totalSpan = fixedSpan;
-            float spacing = Step(spec, horizontal);
-            float delta = EdgeDelta(spec);
             if (spec.Fit == GridFit.Equal || (spec.Fit == GridFit.Whole && fixedSpan == 0))
             {
                 int count = horizontal ? spec.BlocksX : spec.BlocksZ;
                 if (count <= 0 || spec.Fit == GridFit.Whole)
-                    count = NearestCount(totalSpan, spacing, delta);
-                if (spec.Fit == GridFit.Whole) totalSpan = spacing * count + 2 * delta;
+                    count = NearestCount(spec, horizontal, totalSpan);
+                if (spec.Fit == GridFit.Whole) totalSpan = Offset(spec, horizontal, count, true);
                 if (totalSpan + .001f < count * GridSpec.MinDragLengthMeters) return new List<float>();
                 var divisions = new List<float>(count + 1);
                 divisions.Add(0);
                 for (int i = 1; i < count; i++)
-                    divisions.Add(spec.Fit == GridFit.Whole ? i * spacing + delta : totalSpan * i / count);
+                    divisions.Add(spec.Fit == GridFit.Whole ? Offset(spec, horizontal, i, false) : totalSpan * i / count);
                 divisions.Add(totalSpan);
                 return divisions;
             }
             List<float> offsets = new List<float>();
             offsets.Add(0f);
 
-            float minSliver = Math.Max(GridSpec.MinDragLengthMeters, (spacing + delta) * 0.45f);
             for (int k = 1; ; k++)
             {
-                float pos = k * spacing + delta;
+                float pos = Offset(spec, horizontal, k, false);
+                float lastBlock = Offset(spec, horizontal, k + 1, true) - pos;
+                float minSliver = Math.Max(GridSpec.MinDragLengthMeters, lastBlock * .45f);
                 if (pos > totalSpan - minSliver)
                 {
                     break;
