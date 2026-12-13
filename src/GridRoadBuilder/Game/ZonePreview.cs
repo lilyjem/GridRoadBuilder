@@ -85,8 +85,11 @@ namespace GridRoadBuilder.Game
             {
                 var s = net.m_segments.m_buffer[pair.Key];
                 if (s.Info.m_netAI.GetType() != typeof(RoadAI)) continue;
-                estimate.MarkRoad(RoadCurve.XZ(net.m_nodes.m_buffer[s.m_startNode].m_position),
-                    RoadCurve.XZ(net.m_nodes.m_buffer[s.m_endNode].m_position), s.Info.m_halfWidth, 0);
+                var curve = new RoadCurve(s, net.m_nodes.m_buffer[s.m_startNode], net.m_nodes.m_buffer[s.m_endNode]);
+                int samples = curve.Samples;
+                for (int k = 0; k < samples; k++)
+                    estimate.MarkRoad(RoadCurve.XZ(curve.Position((float)k/samples)),
+                        RoadCurve.XZ(curve.Position((float)(k+1)/samples)), s.Info.m_halfWidth, 0);
                 if (zm == null) continue;
                 foreach (ushort id in SegmentSnapshot.Blocks(s))
                 {

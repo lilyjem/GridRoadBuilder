@@ -180,7 +180,7 @@ namespace GridRoadBuilder.UI
                 }
 
                 _areaMode.selectedIndex = _tool?.AreaMode ?? 0;
-                _areaAngle.text = (_tool?.AreaAngle ?? 0).ToString();
+                _areaAngle.text = (_tool?.AreaAngle ?? 0).ToString("0.##");
                 _traffic.selectedIndex = Mathf.Clamp(ModSettings.Traffic.value, 0, 2);
                 _reverse.text = ModSettings.Reverse.value ? "方向已反转" : "反转方向";
                 _fit.selectedIndex = Mathf.Clamp(ModSettings.Fit.value, 0, 2);
@@ -286,7 +286,12 @@ namespace GridRoadBuilder.UI
                             plan.VerticalRoads, plan.HorizontalRoads);
                         if (validation.HasConflicts)
                             _stageLabel.text = "按住空格冻结预览，悬停冲突路段查看原因";
-                        if (validation.CapacityExceeded)
+                        if (validation.BoundaryError != null)
+                        {
+                            _costLabel.text = "边界或接入口无效 · 不施工";
+                            _costLabel.textColor = new Color32(255, 100, 100, 255);
+                        }
+                        else if (validation.CapacityExceeded)
                         {
                             _costLabel.text = "路网容量不足，请缩小范围 · 不扣费";
                             _costLabel.textColor = new Color32(255, 100, 100, 255);
@@ -625,7 +630,7 @@ namespace GridRoadBuilder.UI
         {
             CreateLabel("绘制方式", 14, 51, 84);
             _areaMode = CreateDropDown(98, 46, 256, 27);
-            _areaMode.items = new[] { "三点矩形", "多边形" };
+            _areaMode.items = new[] { "三点矩形", "多边形", "已有道路围合填充" };
             _areaMode.eventSelectedIndexChanged += (c,i) =>
             {
                 if (!_suppressDropdownEvents && i >= 0) _tool.SetAreaMode(i);
@@ -635,7 +640,7 @@ namespace GridRoadBuilder.UI
             _areaAngle.tooltip = "多边形网格相对地图横轴的角度，0 至 179 度";
             _areaAngle.eventTextSubmitted += (c,v) =>
             {
-                if (int.TryParse(v,out int value)) _tool.SetAreaAngle(value);
+                if (float.TryParse(v,out float value) && !float.IsNaN(value) && !float.IsInfinity(value)) _tool.SetAreaAngle(value);
                 else _areaAngle.text = _tool.AreaAngle.ToString();
             };
             CreateSmallButton("−15°",178,79,82,27).eventClick += (c,p) => _tool.SetAreaAngle(_tool.AreaAngle-15);
@@ -646,6 +651,9 @@ namespace GridRoadBuilder.UI
             var limit = CreateLabel("多边形以边界限定道路中心线与分区，不另建外围道路。固定长宽仅用于矩形。",14,214,340);
             limit.wordWrap = true;
             limit.height = 68;
+            var enclosure = CreateLabel("围合填充按最长边设置主方向，可另调角度。工具将自动启用接路，复用边界并在接入点拆分原路。右键可重新选择。",14,288,340);
+            enclosure.wordWrap = true;
+            enclosure.height = 88;
         }
 
         private void SetZoneMode(int index)

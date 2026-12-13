@@ -126,6 +126,7 @@ namespace GridRoadBuilder.Game
         public int RequiredNodes, RequiredSegments;
         public bool CapacityExceeded;
         public bool CanAfford = true;
+        internal string BoundaryError;
         public string SummaryText = string.Empty;
 
         public string ConflictNear(Vec2 point, bool block)
@@ -195,11 +196,23 @@ namespace GridRoadBuilder.Game
             return sample;
         }
 
+        private RoadEnclosure _lastFace;
+        internal RoadEnclosure EnclosureAt(Vec2 point)
+        {
+            if (_lastFace == null || !_lastFace.Click.Equals(point))
+            {
+                _lastFace = RoadEnclosure.Find(point, _curves);
+                _lastFace.Click = point;
+            }
+            return _lastFace;
+        }
+
         public void InvalidateTerrain() => _terrain.Clear();
 
         public void RefreshSnapshot()
         {
             _terrain.Clear();
+            _lastFace = null;
             _curves.Clear();
             _spatialIndex.Clear();
             _existingRoadNodes.Clear();
@@ -417,6 +430,21 @@ namespace GridRoadBuilder.Game
 
             TerrainManager tm = Singleton<TerrainManager>.instance;
             result.SourcePlan = plan;
+            string boundaryNote = null;
+            if (plan.EnclosingRoads != null)
+            {
+                var face = EnclosureAt(plan.EnclosurePoint);
+                if (face.Error != null || !face.Segments.SequenceEqual(plan.EnclosingRoads) ||
+                    !face.Points.SequenceEqual(plan.Boundary))
+                    result.BoundaryError = "围合边界已变化，请重新选择街区";
+                else
+                {
+                    foreach (ushort id in face.Segments) result.ReusedRoads[id] = RoadTier.Arterial;
+                    result.ReusedSegmentCount += face.Segments.Length;
+                    boundaryNote = face.Note;
+                }
+                result.AutoConnectRoads = autoConnectRoads = true;
+            }
             if (autoConnectRoads && _existingRoadSegments.Count > 0)
                 plan = RoadCoverage.Subdivide(plan, _existingRoadSegments,
                     p => Sample(tm,p).Ground);
@@ -647,7 +675,7 @@ namespace GridRoadBuilder.Game
 
                 // If auto-connect is ON and this planned segment lies directly along an existing road,
                 // reuse the existing road instead of flagging a RoadOverlap collision or rebuilding a duplicate.
-                if (plan.Boundary != null && !PolygonGrid.Covers(plan.Boundary,p0,p1))
+                if (plan.Boundary != null && !PolygonGrid.Covers(plan.Boundary,p0,p1,plan.EnclosingRoads == null ? .02f : .75f))
                 {
                     result.SegmentFlags[i] = SegmentCollisionFlags.OutsideSelection;
                     outsideSelection++;
@@ -823,6 +851,24 @@ namespace GridRoadBuilder.Game
                 result.SummaryText = "发现 " + result.ConflictCount + " 处碰撞 (" + string.Join(", ", reasons.ToArray()) + ")";
             }
 
+            if (plan.EnclosingRoads != null && result.BoundaryError == null)
+            {
+                var roads = new HashSet<ushort>(plan.EnclosingRoads);
+                var endpoints = new HashSet<ushort>();
+                foreach (ushort id in roads)
+                {
+                    var edge = Singleton<NetManager>.instance.m_segments.m_buffer[id];
+                    endpoints.Add(edge.m_startNode);
+                    endpoints.Add(edge.m_endNode);
+                }
+                bool connected = false;
+                for (int i = 0; i < result.NeedNode.Length; i++)
+                    if (result.NeedNode[i] && (roads.Contains(result.SplitTargetSegmentIds[i]) ||
+                        endpoints.Contains(result.SnappedNodeIds[i]))) { connected = true; break; }
+                if (!connected) result.BoundaryError = "没有可用的外围接入口，请调整角度或间距";
+            }
+            if (boundaryNote != null) result.SummaryText = boundaryNote + " · " + result.SummaryText;
+            if (result.BoundaryError != null) result.SummaryText = result.BoundaryError;
             if (plan.ShortSegments > 0) result.SummaryText = "已略过过短路段 " + plan.ShortSegments + " 段 · " + result.SummaryText;
             result.SummaryText = RoadTraffic.Describe(plan, result) + result.SummaryText;
             if (areaUnavailable) result.SummaryText = "无法确认可建造范围，请检查地图与区域模组。 " + result.SummaryText;

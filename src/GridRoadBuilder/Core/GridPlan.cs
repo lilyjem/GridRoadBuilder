@@ -65,6 +65,8 @@ namespace GridRoadBuilder.Core
 
         public float RotationDegrees;
         public Vec2[] Boundary;
+        internal ushort[] EnclosingRoads;
+        internal Vec2 EnclosurePoint;
         public int ShortSegments;
         public Vec2 CornerA;
         public Vec2 CornerB;
