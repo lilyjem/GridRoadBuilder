@@ -49,7 +49,8 @@ namespace GridRoadBuilder.UI
             RefreshControls();
         }
         private UIButton _autoSpacingButton;
-        private UILabel _zoneStats;
+        private UILabel _zoneStats, _mixStatus, _distribution;
+        private readonly UITextField[] _percent = new UITextField[5];
         private UIDropDown _zoneChoice;
         private UIButton _showZones;
         private UIDropDown _traffic;
@@ -185,6 +186,18 @@ namespace GridRoadBuilder.UI
                 _cols.isEnabled = _rows.isEnabled = _fit.selectedIndex == (int)GridFit.Equal;
                 int zoneIdx = (int)GridAutomation.ClampZoneMode(ModSettings.AutoZoneMode.value);
                 _zoneChoice.selectedIndex = zoneIdx;
+                int sum = 0;
+                for (int i = 0; i < _percent.Length; i++)
+                {
+                    int percent = ModSettings.ZonePercent[i].value;
+                    _percent[i].text = percent.ToString();
+                    _percent[i].isEnabled = zoneIdx == (int)GridZoneMode.Proportional;
+                    sum += percent;
+                }
+                _mixStatus.text = zoneIdx == (int)GridZoneMode.Proportional
+                    ? "合计 " + sum + "%，按连续地块分配，需合计 100%" : "按等级优先级为主干商业、次干办公、支路住宅";
+                _mixStatus.textColor = zoneIdx == (int)GridZoneMode.Proportional && !ModSettings.Mix.Valid
+                    ? new Color32(255,130,105,255) : new Color32(220,225,235,255);
                 _showZones.text = ModSettings.ShowZones.value ? "预览开" : "预览关";
                 if (_zoneModeDropDown != null && _zoneModeDropDown.items != null && _zoneModeDropDown.items.Length > 0)
                 {
@@ -237,6 +250,7 @@ namespace GridRoadBuilder.UI
                 return;
             }
 
+            _distribution.text = validation?.Zoning?.Distribution ?? "";
             _zoneStats.text = validation?.Zoning?.Description ??
                 (ModSettings.ShowZones.value ? "绘制选区后显示预计分区统计" : "分区预览已关闭");
             switch (stage)
@@ -626,6 +640,26 @@ namespace GridRoadBuilder.UI
             var detail = CreateLabel("比例以选区内完整的 8 米格为分母。碎格为未拼成同用途 4×4 地块的格子。实际分区受地形、建筑与路口影响。", 14, 178, 340);
             detail.wordWrap = true;
             detail.height = 60;
+            string[] fields = { "住宅%", "商业%", "工业%", "办公%", "留空%" };
+            for (int i = 0; i < fields.Length; i++)
+            {
+                int index = i;
+                CreateLabel(fields[i], 14 + 69 * i, 241, 64);
+                var input = _percent[i] = NumberField(14 + 69 * i, 265);
+                input.width = 62;
+                input.tooltip = "输入 0 到 100 的整数，按比例模式生效";
+                input.eventTextSubmitted += (c, v) =>
+                {
+                    if (int.TryParse(v, out int percent) && percent >= 0 && percent <= 100)
+                        ModSettings.ZonePercent[index].value = percent;
+                    else input.text = ModSettings.ZonePercent[index].value.ToString();
+                    _tool?.SyncPanelFromSettings();
+                };
+            }
+            _mixStatus = CreateLabel("", 14, 301, 340);
+            _distribution = CreateLabel("", 14, 326, 340);
+            _distribution.textScale = .76f;
+            _distribution.tooltip = "预计分配比例按可用格数统计，优先保留连续 4×4 地块，建造后报告实际分配。";
             detail.tooltip = "按地面道路两侧各四格估算，不计桥梁、高架及选区外。缩近地图可见着色。建造后报告实际写入格数。";
         }
 

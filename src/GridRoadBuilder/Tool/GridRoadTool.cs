@@ -676,6 +676,13 @@ namespace GridRoadBuilder.Tool
                 return;
             }
 
+            if (ModSettings.AutoZoneMode.value == (int)GridZoneMode.Proportional && !_currentPlan.Mix.Valid)
+            {
+                _feedbackMessage = "请在分区预览中将五项比例合计调整为 100%";
+                _feedbackIsError = true;
+                UpdatePanelStatus();
+                return;
+            }
             if (_currentValidation != null && _currentValidation.CapacityExceeded)
             {
                 _feedbackMessage = "道路节点或路段容量不足，请缩小范围";
@@ -773,6 +780,7 @@ namespace GridRoadBuilder.Tool
                 WidthPointC = _stateMachine.HoverPoint,
                 SpacingXCells = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value),
                 SpacingZCells = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value),
+                Mix = ModSettings.Mix,
                 Edges = ModSettings.Edges,
                 Traffic = (TrafficPattern)Mathf.Clamp(ModSettings.Traffic.value, 0, 2),
                 Reverse = ModSettings.Reverse.value,

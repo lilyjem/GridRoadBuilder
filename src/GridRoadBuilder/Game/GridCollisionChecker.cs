@@ -12,7 +12,7 @@ namespace GridRoadBuilder.Game
         public SegmentCollisionFlags[] SegmentFlags;
         public SegmentElevationMode[] SegmentElevations;
         public bool[] SegmentReuseExisting;
-        internal readonly Dictionary<ushort, bool> ReusedRoads = new Dictionary<ushort, bool>();
+        internal readonly Dictionary<ushort, RoadTier> ReusedRoads = new Dictionary<ushort, RoadTier>();
         public float[] RawTerrainHeights;
         public float[] NodeHeights;
         public ushort[] SnappedNodeIds;
@@ -657,7 +657,8 @@ namespace GridRoadBuilder.Game
                 if (nearby != null && nearby.Count > 0 && RoadCoverage.Full(RoadCoverage.Measure(p0, p1, nearby, 1.5f,
                     result.NodeHeights[seg.StartNodeIndex], result.NodeHeights[seg.EndNodeIndex], matched), Vec2.Distance(p0, p1)))
                 {
-                    foreach (ushort id in matched) result.ReusedRoads[id] = seg.IsPerimeter;
+                    foreach (ushort id in matched)
+                        if (!result.ReusedRoads.TryGetValue(id, out var tier) || tier < seg.Tier) result.ReusedRoads[id] = seg.Tier;
                     result.Directions[i] = RoadTraffic.Existing(matched, p1 - p0);
                     result.SegmentReuseExisting[i] = true;
                     result.SegmentFlags[i] = SegmentCollisionFlags.None;

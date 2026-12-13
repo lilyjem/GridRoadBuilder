@@ -20,7 +20,9 @@ namespace GridRoadBuilder.Core
         MixedOuterOfficeInnerResHigh = 12,
         MixedOuterComLowInnerOffice = 13,
         MixedOuterComHighInnerOffice = 14,
-        MixedOuterComLowInnerInd = 15
+        MixedOuterComLowInnerInd = 15,
+        Proportional = 16,
+        ByRoad = 17
     }
 
     public enum SegmentElevationMode
@@ -326,7 +328,7 @@ namespace GridRoadBuilder.Core
                 Vec2.Distance(p0, p1));
         }
 
-        public const int ZoneModeCount = (int)GridZoneMode.MixedOuterComLowInnerInd + 1;
+        public const int ZoneModeCount = (int)GridZoneMode.ByRoad + 1;
 
         /// <summary>
         /// Resolves a potentially mixed GridZoneMode into the concrete single-zone type for a perimeter or interior road segment.
@@ -362,6 +364,8 @@ namespace GridRoadBuilder.Core
         {
             switch (mode)
             {
+                case GridZoneMode.Proportional: return "按比例分配及留空";
+                case GridZoneMode.ByRoad: return "按道路等级分区";
                 case GridZoneMode.ResidentialLow: return "全部: 低密住宅";
                 case GridZoneMode.ResidentialHigh: return "全部: 高密住宅";
                 case GridZoneMode.CommercialLow: return "全部: 低密商业";

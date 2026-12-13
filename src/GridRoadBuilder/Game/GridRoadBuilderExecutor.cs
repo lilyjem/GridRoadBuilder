@@ -77,6 +77,10 @@ namespace GridRoadBuilder.Game
                         if (!skipConflictingSegments && current.HasConflicts) throw new InvalidOperationException(current.SummaryText);
                         if (current.BuildSegments.Count == 0 && (zoneMode == GridZoneMode.None || current.ReusedRoads.Count == 0))
                             throw new InvalidOperationException("没有可新建的路段");
+                        if (zoneMode == GridZoneMode.Proportional && !current.EffectivePlan.Mix.Valid)
+                            throw new InvalidOperationException("分区比例合计必须为 100%");
+                        if (zoneMode == GridZoneMode.Proportional || zoneMode == GridZoneMode.ByRoad)
+                            current.Zoning = ZonePreview.Estimate(current, zoneMode);
                         tx.CheckCapacity(current);
                         total = current.BuildSegments.Count + current.AutoConnectors.Count;
                         steps = Build(tx, current.EffectivePlan, current, perimeterRoad, zoneMode, zoneOutside);
@@ -119,7 +123,7 @@ namespace GridRoadBuilder.Game
             var roads = new NetInfo[plan.Nodes.Count];
             var resolved = (ushort[])selection.SnappedNodeIds.Clone();
             var types = new List<NetInfo>();
-            var outer = new List<bool>();
+            var tiers = new List<RoadTier>();
             var elevations = new List<SegmentElevationMode>();
             foreach (int i in selection.BuildSegments)
             {
@@ -127,7 +131,7 @@ namespace GridRoadBuilder.Game
                 var mode = selection.SegmentElevations[i];
                 var info = selection.SegmentRoads[i];
                 types.Add(info);
-                outer.Add(seg.IsPerimeter);
+                tiers.Add(seg.Tier);
                 elevations.Add(mode);
                 AssignNodeInfoPriority(roads, seg.StartNodeIndex, info, seg.IsPerimeter, mode);
                 AssignNodeInfoPriority(roads, seg.EndNodeIndex, info, seg.IsPerimeter, mode);
@@ -163,12 +167,15 @@ namespace GridRoadBuilder.Game
             }
 
             tx.Commit(selection.EstimatedCost, perimeter.m_class);
+            var allocation = new ZoneAllocation();
             int cells = zone == GridZoneMode.None || zm == null ? 0 :
-                ApplyAutoZoning(nm, zm, grid, outer, elevations, zone, plan, selection, tx.Record, zoneOutside);
+                ApplyAutoZoning(nm, zm, grid, tiers, elevations, zone, plan, selection, tx.Record, zoneOutside, allocation);
             tx.Record.Capture(nm);
             int connections = tx.Junctions.Count + selection.SnappedNodeCount + selection.AutoConnectors.Count;
             tx.Record.Summary = string.Format("{0}×{1} 网格，{2} 段新路，₡{3:N0}，连路 {4}，实际分区 {5} 格",
                 plan.Columns, plan.Rows, tx.Record.SegmentIds.Count, selection.EstimatedCost / 100, connections, cells);
+            if (zone == GridZoneMode.Proportional || zone == GridZoneMode.ByRoad)
+                tx.Record.Summary += "\n实际 " + allocation.Summary;
         }
 
         private static void SplitExistingSegmentForNodes(RoadTransaction tx, NetManager nm, ushort existingSegId,
@@ -217,11 +224,11 @@ namespace GridRoadBuilder.Game
             if (previous == origStart) return;
             tx.Segment(origSeg.Info, previous, origEnd, true, direction, origSeg.m_endDirection, invert);
             tx.Originals.Add(existingSegId, new SegmentSnapshot(origSeg));
-            if (validation.ReusedRoads.TryGetValue(existingSegId, out bool perimeter))
+            if (validation.ReusedRoads.TryGetValue(existingSegId, out RoadTier tier))
             {
                 validation.ReusedRoads.Remove(existingSegId);
                 for (int i = firstReplacement; i < tx.Replacements.Count; i++)
-                    validation.ReusedRoads[tx.Replacements[i]] = perimeter;
+                    validation.ReusedRoads[tx.Replacements[i]] = tier;
             }
         }
 
@@ -277,10 +284,10 @@ namespace GridRoadBuilder.Game
         }
 
         private static int ApplyAutoZoning(NetManager nm, ZoneManager zm, List<ushort> grid,
-            List<bool> outer, List<SegmentElevationMode> elevations, GridZoneMode mode,
-            GridPlan plan, GridValidationResult selection, RoadBuildRecord record, bool zoneOutside)
+            List<RoadTier> tiers, List<SegmentElevationMode> elevations, GridZoneMode mode,
+            GridPlan plan, GridValidationResult selection, RoadBuildRecord record, bool zoneOutside, ZoneAllocation allocation)
         {
-            var targets = new Dictionary<ushort, ItemClass.Zone>();
+            var targets = new Dictionary<ushort, RoadTier>();
             var existing = new HashSet<ushort>();
             var outside = new HashSet<ushort>();
             foreach (var pair in selection.ReusedRoads)
@@ -290,7 +297,7 @@ namespace GridRoadBuilder.Game
                 foreach (var id in SegmentSnapshot.Blocks(road))
                 {
                     if (id == 0) continue;
-                    targets[id] = ResolveTargetZone(mode, pair.Value);
+                    targets[id] = pair.Value;
                     if (!record.Replacements.Contains(pair.Key)) existing.Add(id);
                 }
             }
@@ -300,8 +307,8 @@ namespace GridRoadBuilder.Game
                 foreach (var id in SegmentSnapshot.Blocks(nm.m_segments.m_buffer[grid[i]]))
                 {
                     if (id == 0) continue;
-                    targets[id] = ResolveTargetZone(mode, outer[i]);
-                    if (zoneOutside && outer[i]) outside.Add(id);
+                    if (!targets.TryGetValue(id, out var tier) || tier < tiers[i]) targets[id] = tiers[i];
+                    if (zoneOutside && tiers[i] == RoadTier.Arterial) outside.Add(id);
                 }
             }
 
@@ -319,15 +326,33 @@ namespace GridRoadBuilder.Game
                 ulong available = ZoneCells.Available(block);
                 Vec2 axis = ZoneCells.Axis(block);
                 bool dirty = false;
+                GridZoneMode? fallback = null;
+                var assigned = mode == GridZoneMode.ByRoad ? ZoneMix.ByRoad(pair.Value) :
+                    GridAutomation.ResolveSegmentZone(mode, pair.Value == RoadTier.Arterial);
                 for (int z = 0; z < block.RowCount; z++)
                 for (int x = 0; x < ZoneBlock.COLUMN_COUNT; x++)
                 {
                     if ((available & (1UL << (8 * z + x))) == 0 || block.GetZone(x,z) != ItemClass.Zone.Unzoned) continue;
                     var point = ZoneCells.Center(block, axis, x, z);
                     if (!outside.Contains(id) && !plan.Contains(point)) continue;
-                    if (!blocks[id].SetZone(x,z,pair.Value)) continue;
+                    var zone = mode == GridZoneMode.ByRoad ? selection.Zoning.At(point) ?? assigned : assigned;
+                    if (mode == GridZoneMode.Proportional)
+                    {
+                        var expected = selection.Zoning.At(point);
+                        if (!expected.HasValue && !fallback.HasValue)
+                            fallback = allocation.Next(plan.Mix, 1);
+                        zone = expected ?? fallback.Value;
+                        if (zone == GridZoneMode.None)
+                        {
+                            allocation.Add(zone, 1);
+                            continue;
+                        }
+                    }
+                    var value = ResolveTargetZone(zone);
+                    if (!blocks[id].SetZone(x,z,value)) continue;
+                    allocation.Add(zone, 1);
                     if (existing.Contains(id))
-                        record.ZoneEdits.Add(new ZoneEdit(id, block, x, z, pair.Value));
+                        record.ZoneEdits.Add(new ZoneEdit(id, block, x, z, value));
                     changed++;
                     dirty = true;
                 }
@@ -339,9 +364,8 @@ namespace GridRoadBuilder.Game
             return changed;
         }
 
-        private static ItemClass.Zone ResolveTargetZone(GridZoneMode mode, bool isPerimeter)
+        private static ItemClass.Zone ResolveTargetZone(GridZoneMode resolved)
         {
-            GridZoneMode resolved = GridAutomation.ResolveSegmentZone(mode, isPerimeter);
             switch (resolved)
             {
                 case GridZoneMode.ResidentialLow: return ItemClass.Zone.ResidentialLow;

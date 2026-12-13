@@ -20,6 +20,7 @@ namespace GridRoadBuilder.Core
         public bool UnsafeGap;
         public bool IsPerimeter;
         public bool IsCollector;
+        public RoadTier Tier => IsPerimeter ? RoadTier.Arterial : IsCollector ? RoadTier.Collector : RoadTier.Local;
         public int LineIndex;
         public bool IsHorizontal;
         public float LengthMeters;
@@ -41,6 +42,7 @@ namespace GridRoadBuilder.Core
             return result;
         }
 
+        public ZoneMix Mix = ZoneMix.Default;
         public TrafficPattern Traffic;
         public bool Reverse;
         public Vec2 AxisU;

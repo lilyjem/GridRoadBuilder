@@ -117,6 +117,16 @@ namespace GridRoadBuilder
         public static readonly SavedBool ZoneOutsidePerimeter = new SavedBool(
             "GridRoadBuilder_ZoneOutsidePerimeter", SettingsFileName, false, true);
 
+        public static readonly SavedInt[] ZonePercent = {
+            new SavedInt("GridRoadBuilder_Residential", SettingsFileName, ZoneMix.Default[0], true),
+            new SavedInt("GridRoadBuilder_Commercial", SettingsFileName, ZoneMix.Default[1], true),
+            new SavedInt("GridRoadBuilder_Industrial", SettingsFileName, ZoneMix.Default[2], true),
+            new SavedInt("GridRoadBuilder_Office", SettingsFileName, ZoneMix.Default[3], true),
+            new SavedInt("GridRoadBuilder_Vacant", SettingsFileName, ZoneMix.Default[4], true)
+        };
+        public static ZoneMix Mix => new ZoneMix(ZonePercent[0].value, ZonePercent[1].value, ZonePercent[2].value,
+            ZonePercent[3].value, ZonePercent[4].value);
+
         public static readonly SavedBool ShowZones = new SavedBool("GridRoadBuilder_ShowZones", SettingsFileName, true, true);
         public static readonly SavedInt AutoZoneMode = new SavedInt(
             "GridRoadBuilder_AutoZoneMode",
