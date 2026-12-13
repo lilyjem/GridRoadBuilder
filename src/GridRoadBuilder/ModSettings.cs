@@ -63,6 +63,7 @@ namespace GridRoadBuilder
             true,
             true);
 
+        public static readonly SavedString Favorites = new SavedString("GridRoadBuilder_Favorites", SettingsFileName, "", true);
         public static readonly SavedString PerimeterRoadName = new SavedString(
             "GridRoadBuilder_PerimeterRoadName",
             SettingsFileName,

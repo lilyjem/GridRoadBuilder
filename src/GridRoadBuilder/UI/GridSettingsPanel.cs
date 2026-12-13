@@ -20,6 +20,17 @@ namespace GridRoadBuilder.UI
         private UILabel _spacingXValueLabel;
         private UILabel _spacingZValueLabel;
         private UIDropDown _fit, _cols, _rows;
+        private UITextField _search;
+        private UIButton _filter, _outerStar, _innerStar;
+        private bool _favoritesOnly;
+        private int[] _matches = new int[0];
+
+        public void ClearFilter()
+        {
+            _favoritesOnly = false;
+            _search.text = "";
+            RefreshControls();
+        }
         private UIButton _autoSpacingButton;
         private UIButton _perimeterButton;
         private UIButton _autoConnectButton;
@@ -84,7 +95,7 @@ namespace GridRoadBuilder.UI
             canFocus = true;
             isInteractive = true;
             width = 368f;
-            height = 644f;
+            height = 677f;
 
             UIView view = GetUIView();
             float viewW = view != null ? view.fixedWidth : 1920f;
@@ -122,17 +133,20 @@ namespace GridRoadBuilder.UI
             {
                 if (_tool != null && _tool.Catalog != null)
                 {
-                    string[] roadNames = _tool.Catalog.GetDisplayNames();
-                    if (roadNames.Length == 0)
-                    {
-                        roadNames = new[] { "未找到道路 / No Road" };
-                    }
-
-                    _perimeterRoadDropDown.items = roadNames;
-                    _perimeterRoadDropDown.selectedIndex = Mathf.Clamp(_tool.Catalog.PerimeterIndex, 0, roadNames.Length - 1);
-
-                    _interiorRoadDropDown.items = roadNames;
-                    _interiorRoadDropDown.selectedIndex = Mathf.Clamp(_tool.Catalog.InteriorIndex, 0, roadNames.Length - 1);
+                    var catalog = _tool.Catalog;
+                    string[] names = catalog.GetDisplayNames();
+                    _matches = catalog.Search(_search.text, _favoritesOnly);
+                    string[] choices = Array.ConvertAll(_matches, i => names[i]);
+                    _filter.text = _favoritesOnly ? "仅收藏" : "全部道路";
+                    _filter.tooltip = string.IsNullOrEmpty(catalog.Missing) ? "切换收藏筛选" : "缺失资产 " + catalog.Missing;
+                    _outerStar.text = catalog.Favorite(catalog.PerimeterIndex) ? "★" : "☆";
+                    _innerStar.text = catalog.Favorite(catalog.InteriorIndex) ? "★" : "☆";
+                    _perimeterRoadDropDown.items = _interiorRoadDropDown.items = choices;
+                    _perimeterRoadDropDown.selectedIndex = Array.IndexOf(_matches,catalog.PerimeterIndex);
+                    _interiorRoadDropDown.selectedIndex = Array.IndexOf(_matches,catalog.InteriorIndex);
+                    _perimeterRoadDropDown.tooltip = RoadPrefabCatalog.GetDisplayName(catalog.PerimeterRoad);
+                    _interiorRoadDropDown.tooltip = RoadPrefabCatalog.GetDisplayName(catalog.InteriorRoad);
+                    _perimeterRoadDropDown.isEnabled = _interiorRoadDropDown.isEnabled = choices.Length > 0;
                 }
 
                 _fit.selectedIndex = Mathf.Clamp(ModSettings.Fit.value, 0, 2);
@@ -263,7 +277,9 @@ namespace GridRoadBuilder.UI
             }
             else
             {
-                _validationLabel.text = "就绪 / Ready";
+                string missing = _tool.Catalog.Missing;
+                _validationLabel.text = !string.IsNullOrEmpty(missing) ? "缺失道路资产 " + missing :
+                    (_matches.Length == 0 ? "没有匹配的道路" : "就绪");
                 _validationLabel.textColor = new Color32(190, 220, 240, 255);
             }
         }
@@ -326,13 +342,26 @@ namespace GridRoadBuilder.UI
             float valueW = rightBtnX - (controlX + 34f);
             float halfBtnW = (width - 36f) * 0.5f;
 
+            CreateLabel("搜索道路", 14, y+4, 80);
+            _search = NumberField(98, y);
+            _search.width = 162;
+            _search.tooltip = "按显示名或预设名筛选，不改变当前选择";
+            _search.eventTextChanged += (c,v) => { if (_fit != null) RefreshControls(); };
+            _filter = CreateSmallButton("全部道路", 266, y, 88, 27);
+            _filter.eventClick += (c,p) => { _favoritesOnly = !_favoritesOnly; RefreshControls(); };
+            y += rowStep;
             // Perimeter (Arterial) road dropdown
             CreateLabel("主干道(外)", 14f, y + 5f, 80f);
-            _perimeterRoadDropDown = CreateDropDown(controlX, y, controlW, 27f);
+            _perimeterRoadDropDown = CreateDropDown(controlX, y, controlW - 84, 27f);
+            _outerStar = CreateSmallButton("☆", 274, y, 28, 27);
+            _outerStar.tooltip = "收藏或取消收藏当前道路";
+            _outerStar.eventClick += (c,p) => { _tool.Catalog.ToggleFavorite(_tool.Catalog.PerimeterIndex); RefreshControls(); };
+            CreateSmallButton("拾取", 306, y, 48, 27).eventClick += (c,p) => _tool.StartPicker(true);
             _perimeterRoadDropDown.eventSelectedIndexChanged += (c, index) =>
             {
                 if (_suppressDropdownEvents || _tool == null) return;
-                _tool.Catalog.SelectPerimeterIndex(index);
+                if (index < 0 || index >= _matches.Length) return;
+                _tool.Catalog.SelectPerimeterIndex(_matches[index]);
                 _tool.ApplyOptimalSpacingIfEnabled();
                 _tool.NotifySettingsChanged();
                 RefreshControls();
@@ -341,11 +370,16 @@ namespace GridRoadBuilder.UI
             // Interior road dropdown
             y += rowStep;
             CreateLabel("内部道路", 14f, y + 5f, 80f);
-            _interiorRoadDropDown = CreateDropDown(controlX, y, controlW, 27f);
+            _interiorRoadDropDown = CreateDropDown(controlX, y, controlW - 84, 27f);
+            _innerStar = CreateSmallButton("☆", 274, y, 28, 27);
+            _innerStar.tooltip = "收藏或取消收藏当前道路";
+            _innerStar.eventClick += (c,p) => { _tool.Catalog.ToggleFavorite(_tool.Catalog.InteriorIndex); RefreshControls(); };
+            CreateSmallButton("拾取", 306, y, 48, 27).eventClick += (c,p) => _tool.StartPicker(false);
             _interiorRoadDropDown.eventSelectedIndexChanged += (c, index) =>
             {
                 if (_suppressDropdownEvents || _tool == null) return;
-                _tool.Catalog.SelectInteriorIndex(index);
+                if (index < 0 || index >= _matches.Length) return;
+                _tool.Catalog.SelectInteriorIndex(_matches[index]);
                 _tool.ApplyOptimalSpacingIfEnabled();
                 _tool.NotifySettingsChanged();
                 RefreshControls();

@@ -326,6 +326,15 @@ namespace GridRoadBuilder.Game
         /// <summary>
         /// Snaps cursor world XZ to the nearest existing road node or road centerline so the user can drag a new grid directly off an existing road.
         /// </summary>
+        public NetInfo PickRoad(Vec2 point)
+        {
+            var candidates = _existingRoadSegments.Query(point,point,3);
+            int index = GridAutomation.FindClosestSegmentPoint(point,candidates,3,out _,out _,out _);
+            if (index < 0) return null;
+            var seg = Singleton<NetManager>.instance.m_segments.m_buffer[candidates[index].SegmentId];
+            return (seg.m_flags & NetSegment.Flags.Created) != 0 ? seg.Info : null;
+        }
+
         public bool TrySnapCursorToExistingRoad(Vec2 rawXZ, out Vec2 snappedXZ)
         {
             return TrySnapCursorToExistingRoad(rawXZ, out snappedXZ, out _, GridAutomation.DefaultSnapNodeRadiusMeters);

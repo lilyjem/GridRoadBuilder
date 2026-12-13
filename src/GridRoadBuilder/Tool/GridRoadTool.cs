@@ -33,7 +33,17 @@ namespace GridRoadBuilder.Tool
         private bool _feedbackIsError;
         private bool _isBuilding;
         private BuildControl _activeBuild;
+        private bool? _pickingPerimeter;
         private bool _cursorSnappedToRoad;
+
+        public void StartPicker(bool perimeter)
+        {
+            if (_isBuilding) return;
+            _pickingPerimeter = perimeter;
+            _feedbackMessage = "左键拾取" + (perimeter ? "外围" : "内部") + "道路，右键取消";
+            _feedbackIsError = false;
+            UpdatePanelStatus();
+        }
         public int FixedLength { get; private set; }
         public int FixedWidth { get; private set; }
         private int _turns;
@@ -120,6 +130,7 @@ namespace GridRoadBuilder.Tool
             _catalog.Refresh();
             ApplyOptimalSpacingIfEnabled();
             _collisionChecker.RefreshSnapshot();
+            _pickingPerimeter = null;
             _turns = 0;
             _stateMachine.Reset();
             _currentPlan = null;
@@ -138,6 +149,7 @@ namespace GridRoadBuilder.Tool
         protected override void OnDisable()
         {
             if (_activeBuild != null) _activeBuild.Cancelled = true;
+            _pickingPerimeter = null;
             _turns = 0;
             _stateMachine.Reset();
             _currentPlan = null;
@@ -199,6 +211,7 @@ namespace GridRoadBuilder.Tool
 
         public void ResetDrawing()
         {
+            _pickingPerimeter = null;
             _turns = 0;
             _stateMachine.Reset();
             _currentPlan = null;
@@ -287,6 +300,11 @@ namespace GridRoadBuilder.Tool
                 return;
             }
 
+            if (_pickingPerimeter.HasValue)
+            {
+                ShowAt(hitXZ, RoadPrefabCatalog.GetDisplayName(_collisionChecker.PickRoad(hitXZ)));
+                return;
+            }
             if (_currentValidation != null && _currentValidation.HasConflicts && Input.GetKey(KeyCode.Space))
             {
                 var reason = _currentValidation.ConflictNear(hitXZ, ModSettings.BlockOnCollision.value);
@@ -352,6 +370,38 @@ namespace GridRoadBuilder.Tool
                 return;
             }
 
+            if (_pickingPerimeter.HasValue)
+            {
+                if ((e.type == EventType.keyDown && e.keyCode == KeyCode.Escape) ||
+                    (e.type == EventType.mouseDown && e.button == 1))
+                {
+                    _pickingPerimeter = null;
+                    _feedbackMessage = null;
+                    UpdatePanelStatus();
+                    e.Use();
+                }
+                else if (e.type == EventType.mouseDown && e.button == 0 && IsMouseOverWorld() &&
+                    TryGetTerrainPoint(out Vec2 location))
+                {
+                    var road = _collisionChecker.PickRoad(location);
+                    if (_catalog.Pick(road, _pickingPerimeter.Value))
+                    {
+                        _pickingPerimeter = null;
+                        _feedbackMessage = null;
+                        ApplyOptimalSpacingIfEnabled();
+                        GridSettingsPanel.Instance?.ClearFilter();
+                        SyncPanelFromSettings();
+                    }
+                    else
+                    {
+                        _feedbackMessage = road == null ? "请点击道路中心线" : "该预设不支持，请选择可建造的地面道路";
+                        _feedbackIsError = true;
+                        UpdatePanelStatus();
+                    }
+                    e.Use();
+                }
+                return;
+            }
             if (e.type == EventType.keyDown)
             {
                 if (e.keyCode == KeyCode.Escape)
@@ -646,6 +696,7 @@ namespace GridRoadBuilder.Tool
             GridZoneMode zoneMode = GridAutomation.ClampZoneMode(ModSettings.AutoZoneMode.value);
             bool skipConflicting = !blockOnCollision;
 
+            _pickingPerimeter = null;
             _turns = 0;
             _stateMachine.Reset();
             _currentPlan = null;

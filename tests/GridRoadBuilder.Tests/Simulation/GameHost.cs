@@ -34,12 +34,14 @@ namespace ColossalFramework
 public class ModSettings
 {
     public static ModSettings PerimeterRoadName = new ModSettings(), InteriorRoadName = new ModSettings();
+    public static ModSettings Favorites = new ModSettings();
     public string value;
 }
 public class PrefabCollection<T>
 {
-    public static int LoadedCount() => 0;
-    public static T GetLoaded(uint i) => default(T);
+    [ThreadStatic] public static T[] Assets;
+    public static int LoadedCount() => Assets.Length;
+    public static T GetLoaded(uint i) => Assets[i];
 }
 public class ItemClass
 {
@@ -52,7 +54,8 @@ public class ItemClass
 public class NetInfo
 {
     public string name = "Basic Road";
-    public string GetLocalizedTitle() => name;
+    public string Title;
+    public string GetLocalizedTitle() => Title ?? name;
     public bool m_hasForwardVehicleLanes = true, m_hasBackwardVehicleLanes = true;
     public RoadAI m_netAI = new RoadAI();
     public float m_halfWidth = 8;

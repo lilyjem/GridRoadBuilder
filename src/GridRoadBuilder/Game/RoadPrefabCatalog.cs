@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using GridRoadBuilder.Core;
 
 namespace GridRoadBuilder.Game
@@ -10,6 +11,44 @@ namespace GridRoadBuilder.Game
     public sealed class RoadPrefabCatalog
     {
         private readonly List<NetInfo> _roads = new List<NetInfo>();
+
+        private readonly HashSet<string> _favorites = new HashSet<string>(StringComparer.Ordinal);
+        public string Missing
+        {
+            get
+            {
+                var saved = new[] { ModSettings.PerimeterRoadName.value, ModSettings.InteriorRoadName.value };
+                var missing = saved.Concat(_favorites).Where(n => !string.IsNullOrEmpty(n) && FindByNameOrDefault(n,-1) < 0);
+                return string.Join("、", missing.Distinct().ToArray());
+            }
+        }
+
+        public bool Favorite(int index) => index >= 0 && index < Count && _favorites.Contains(_roads[index].name);
+
+        public int[] Search(string text, bool favoritesOnly)
+        {
+            string term = (text ?? "").Trim();
+            return Enumerable.Range(0, Count).Where(i => (!favoritesOnly || Favorite(i)) &&
+                (GetDisplayName(_roads[i]).IndexOf(term, StringComparison.CurrentCultureIgnoreCase) >= 0 ||
+                 _roads[i].name.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0)).ToArray();
+        }
+
+        public void ToggleFavorite(int index)
+        {
+            if (index < 0 || index >= Count) return;
+            string name = _roads[index].name;
+            if (!_favorites.Add(name)) _favorites.Remove(name);
+            ModSettings.Favorites.value = string.Join("\n", _favorites.ToArray());
+        }
+
+        public bool Pick(NetInfo road, bool perimeter)
+        {
+            int index = _roads.IndexOf(road);
+            if (index < 0) return false;
+            if (perimeter) SelectPerimeterIndex(index);
+            else SelectInteriorIndex(index);
+            return true;
+        }
 
         public int Count
         {
@@ -36,8 +75,11 @@ namespace GridRoadBuilder.Game
 
         public void Refresh()
         {
-            string prevPerim = PerimeterRoad != null ? PerimeterRoad.name : ModSettings.PerimeterRoadName.value;
-            string prevInter = InteriorRoad != null ? InteriorRoad.name : ModSettings.InteriorRoadName.value;
+            string prevPerim = ModSettings.PerimeterRoadName.value;
+            string prevInter = ModSettings.InteriorRoadName.value;
+            _favorites.Clear();
+            foreach (var name in (ModSettings.Favorites.value ?? "").Split('\n'))
+                if (name.Length > 0) _favorites.Add(name);
             _roads.Clear();
 
             int loadedCount = PrefabCollection<NetInfo>.LoadedCount();
@@ -74,7 +116,7 @@ namespace GridRoadBuilder.Game
         {
             if (_roads.Count == 0 || index < 0 || index >= _roads.Count) return;
             PerimeterIndex = index;
-            SaveSelections();
+            ModSettings.PerimeterRoadName.value = PerimeterRoad.name;
         }
 
         public void SelectNextInterior()
@@ -93,7 +135,7 @@ namespace GridRoadBuilder.Game
         {
             if (_roads.Count == 0 || index < 0 || index >= _roads.Count) return;
             InteriorIndex = index;
-            SaveSelections();
+            ModSettings.InteriorRoadName.value = InteriorRoad.name;
         }
 
         public string[] GetDisplayNames()
@@ -197,19 +239,6 @@ namespace GridRoadBuilder.Game
             }
 
             return fallbackIndex < _roads.Count ? fallbackIndex : 0;
-        }
-
-        private void SaveSelections()
-        {
-            if (PerimeterRoad != null)
-            {
-                ModSettings.PerimeterRoadName.value = PerimeterRoad.name;
-            }
-
-            if (InteriorRoad != null)
-            {
-                ModSettings.InteriorRoadName.value = InteriorRoad.name;
-            }
         }
 
         private static bool IsSelectableGroundRoad(NetInfo info)
