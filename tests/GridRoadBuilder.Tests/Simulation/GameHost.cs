@@ -46,7 +46,7 @@ public class ItemClass
     public enum Service { Road }
     public enum SubService { None }
     public enum Level { Level1 }
-    public enum Zone { None, Unzoned, ResidentialLow, ResidentialHigh, CommercialLow, CommercialHigh, Industrial, Office }
+    public enum Zone { None=15, Unzoned=0, ResidentialLow=2, ResidentialHigh, CommercialLow, CommercialHigh, Industrial, Office }
     public Service m_service;
 }
 public class NetInfo
@@ -76,7 +76,8 @@ public class TerrainManager
 {
     public float SampleRawHeightSmooth(Vector3 v) => 0;
     public float SampleRawHeightSmoothWithWater(Vector3 v, bool a, float b) => 0;
-    public bool HasWater(Vector2 p) => false;
+    public bool Flooded;
+    public bool HasWater(Vector2 p) => Flooded;
 }
 public class Array16<T> where T:struct
 {
@@ -121,11 +122,27 @@ public class EconomyManager
 }
 public struct ZoneBlock
 {
-    public const uint COLUMN_COUNT = 4, FLAG_CREATED=1;
+    public const uint COLUMN_COUNT = 4, FLAG_CREATED=1, FLAG_DELETED=2;
+    public uint m_buildIndex;
+    public ushort m_segment;
+    public Vector3 m_position;
+    public float m_angle;
+    public ulong m_valid,m_shared,m_occupied1,m_occupied2;
+    public void CalculateBlock1(ushort id) { m_valid=0x0f0f0f0f; }
+    public void CalculateBlock2(ushort id) { }
+    public void CalculateBlock3(ushort id) { }
+    public ItemClass.Zone GetZone(int x,int z) =>
+        (ItemClass.Zone)(((x<2?m_zone1:m_zone2)>>(8*z+4*(x%2)))&15);
     public uint m_flags;
     public int RowCount;
     public ulong m_zone1, m_zone2;
-    public bool SetZone(int x,int z,ItemClass.Zone zone) { m_zone1=(ulong)zone; return true; }
+    public bool SetZone(int x,int z,ItemClass.Zone zone) {
+        int shift=8*z+4*(x%2);
+        ulong value=(ulong)zone<<shift, mask=~(15UL<<shift);
+        if (x<2) m_zone1=(m_zone1&mask)|value;
+        else m_zone2=(m_zone2&mask)|value;
+        return true;
+    }
     public void RefreshZoning(ushort id) { }
 }
 public class ZoneManager { public Array16<ZoneBlock> m_blocks = new Array16<ZoneBlock>(); }
@@ -167,6 +184,7 @@ public class NetManager
 {
     public Array16<NetNode> m_nodes = new Array16<NetNode>();
     public Array16<NetSegment> m_segments = new Array16<NetSegment>();
+    public Vector3 BlockOrigin=new Vector3(16,0,0);
     public int FailSegment, FailNode, FailRelease, Releases;
     public bool ThrowAfterAllocation;
     public int SegmentAttempts, NodeAttempts;
@@ -192,7 +210,7 @@ public class NetManager
             m_startNode=a,m_endNode=b,m_startDirection=da,m_endDirection=db,Info=info,m_buildIndex=build,m_modifiedIndex=modified };
         var blocks=ColossalFramework.Singleton<ZoneManager>.instance.m_blocks;
         ushort block=blocks.Free();
-        blocks.m_buffer[block]=new ZoneBlock { m_flags=1, RowCount=4 };
+        blocks.m_buffer[block]=new ZoneBlock { m_flags=1, RowCount=4, m_position=BlockOrigin, m_segment=id,m_buildIndex=build };
         m_segments.m_buffer[id].m_blockStartLeft=block;
         if (fail) throw new Exception("模拟路段初始化异常");
         return true;

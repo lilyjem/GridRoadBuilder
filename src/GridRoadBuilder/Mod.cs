@@ -155,6 +155,11 @@ namespace GridRoadBuilder
                     }
                 });
 
+            group.AddCheckbox(
+                "自动分区时同时填充新建外围道路的外侧",
+                ModSettings.ZoneOutsidePerimeter.value,
+                value => ModSettings.ZoneOutsidePerimeter.value = value);
+
             group.AddButton(
                 "重置悬浮面板位置 / Reset Panel Position",
                 () =>

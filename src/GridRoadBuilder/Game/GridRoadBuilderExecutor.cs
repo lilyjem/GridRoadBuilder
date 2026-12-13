@@ -20,7 +20,8 @@ namespace GridRoadBuilder.Game
             GridZoneMode zoneMode,
             bool skipConflictingSegments,
             UndoHistory history,
-            Action<bool, string> onCompleted)
+            Action<bool, string> onCompleted,
+            bool zoneOutside = false)
         {
             if (interiorRoad == null) interiorRoad = perimeterRoad;
             if (perimeterRoad == null) perimeterRoad = interiorRoad;
@@ -58,10 +59,11 @@ namespace GridRoadBuilder.Game
                         validation.TerrainAdaptation, validation.AutoConnectRoads);
                     if (!validation.SameSelection(current)) throw new InvalidOperationException("现场已变化，请重新预览");
                     if (!skipConflictingSegments && current.HasConflicts) throw new InvalidOperationException(current.SummaryText);
-                    if (current.BuildSegments.Count == 0) throw new InvalidOperationException("没有可新建的路段");
+                    if (current.BuildSegments.Count == 0 && (zoneMode == GridZoneMode.None || current.ReusedRoads.Count == 0))
+                        throw new InvalidOperationException("没有可新建的路段");
                     tx.CheckCapacity(current);
-                    Build(tx, current.EffectivePlan, current, perimeterRoad, interiorRoad, zoneMode);
-                    tx.Commit(current.EstimatedCost, perimeterRoad.m_class);
+                    Build(tx, current.EffectivePlan, current, perimeterRoad, interiorRoad, zoneMode, zoneOutside);
+                    if (tx.Record.ChangeCount == 0) throw new InvalidOperationException("没有可填充的分区");
                     history?.Push(tx.Record);
                     message = "已建造: " + tx.Record.Summary;
                     success = true;
@@ -78,7 +80,7 @@ namespace GridRoadBuilder.Game
         }
 
         private static void Build(RoadTransaction tx, GridPlan plan, GridValidationResult selection,
-            NetInfo perimeter, NetInfo interior, GridZoneMode zone)
+            NetInfo perimeter, NetInfo interior, GridZoneMode zone, bool zoneOutside)
         {
             var nm = Singleton<NetManager>.instance;
             var zm = Singleton<ZoneManager>.instance;
@@ -119,8 +121,10 @@ namespace GridRoadBuilder.Game
                 tx.Segment(RoadPrefabCatalog.ResolveEffectiveRoad(perimeter, link.ElevationMode),
                     resolved[link.GridNodeIndex], link.ExistingNodeId);
 
+            tx.Commit(selection.EstimatedCost, perimeter.m_class);
             int blocks = zone == GridZoneMode.None || zm == null ? 0 :
-                ApplyAutoZoning(nm, zm, grid, outer, elevations, zone);
+                ApplyAutoZoning(nm, zm, grid, outer, elevations, zone, plan, selection, tx.Record, zoneOutside);
+            tx.Record.Capture(nm);
             int connections = tx.Junctions.Count + selection.SnappedNodeCount + selection.AutoConnectors.Count;
             tx.Record.Summary = string.Format("{0}×{1} 网格，{2} 段新路，₡{3:N0}，连路 {4}，分区 {5} 块",
                 plan.Columns, plan.Rows, tx.Record.SegmentIds.Count, selection.EstimatedCost / 100, connections, blocks);
@@ -144,6 +148,7 @@ namespace GridRoadBuilder.Game
 
             gridNodeIndices.Sort((a, b) => validation.SplitT[a].CompareTo(validation.SplitT[b]));
             bool invert = (origSeg.m_flags & NetSegment.Flags.Invert) != 0;
+            int firstReplacement = tx.Replacements.Count;
             ushort previous = origStart;
             var direction = origSeg.m_startDirection;
             foreach (int index in gridNodeIndices)
@@ -171,6 +176,12 @@ namespace GridRoadBuilder.Game
             if (previous == origStart) return;
             tx.Segment(origSeg.Info, previous, origEnd, true, direction, origSeg.m_endDirection, invert);
             tx.Originals.Add(existingSegId, new SegmentSnapshot(origSeg));
+            if (validation.ReusedRoads.TryGetValue(existingSegId, out bool perimeter))
+            {
+                validation.ReusedRoads.Remove(existingSegId);
+                for (int i = firstReplacement; i < tx.Replacements.Count; i++)
+                    validation.ReusedRoads[tx.Replacements[i]] = perimeter;
+            }
         }
 
         public static void UndoLastAsync(UndoHistory history, Action<int> onCompleted, Action<string> error = null)
@@ -190,7 +201,7 @@ namespace GridRoadBuilder.Game
                     var record = history.Peek() as RoadBuildRecord;
                     if (record == null) throw new InvalidOperationException("找不到原始建造记录");
                     record.Undo(history, sim);
-                    count = record.SegmentIds.Count + record.NodeIds.Count;
+                    count = record.ChangeCount;
                 }
                 catch (Exception ex)
                 {
@@ -224,83 +235,67 @@ namespace GridRoadBuilder.Game
             }
         }
 
-        private static int ApplyAutoZoning(
-            NetManager nm,
-            ZoneManager zm,
-            List<ushort> segmentIds,
-            List<bool> isPerimeterList,
-            List<SegmentElevationMode> elevList,
-            GridZoneMode mode)
+        private static int ApplyAutoZoning(NetManager nm, ZoneManager zm, List<ushort> grid,
+            List<bool> outer, List<SegmentElevationMode> elevations, GridZoneMode mode,
+            GridPlan plan, GridValidationResult selection, RoadBuildRecord record, bool zoneOutside)
         {
-            int zonedBlocks = 0;
-            HashSet<ushort> visitedBlocks = new HashSet<ushort>();
-
-            for (int i = 0; i < segmentIds.Count; i++)
+            var targets = new Dictionary<ushort, ItemClass.Zone>();
+            var existing = new HashSet<ushort>();
+            var outside = new HashSet<ushort>();
+            foreach (var pair in selection.ReusedRoads)
             {
-                if (elevList[i] != SegmentElevationMode.Ground)
+                NetSegment road = nm.m_segments.m_buffer[pair.Key];
+                if (road.Info.m_netAI.GetType() != typeof(RoadAI)) continue;
+                foreach (var id in SegmentSnapshot.Blocks(road))
                 {
-                    continue;
+                    if (id == 0) continue;
+                    targets[id] = ResolveTargetZone(mode, pair.Value);
+                    if (!record.Replacements.Contains(pair.Key)) existing.Add(id);
                 }
-
-                ushort segId = segmentIds[i];
-                if (segId == 0 || (nm.m_segments.m_buffer[segId].m_flags & NetSegment.Flags.Created) == 0)
+            }
+            for (int i = 0; i < grid.Count; i++)
+            {
+                if (elevations[i] != SegmentElevationMode.Ground) continue;
+                foreach (var id in SegmentSnapshot.Blocks(nm.m_segments.m_buffer[grid[i]]))
                 {
-                    continue;
+                    if (id == 0) continue;
+                    targets[id] = ResolveTargetZone(mode, outer[i]);
+                    if (zoneOutside && outer[i]) outside.Add(id);
                 }
-
-                ItemClass.Zone targetZone = ResolveTargetZone(mode, isPerimeterList[i]);
-                if (targetZone == ItemClass.Zone.Unzoned || targetZone == ItemClass.Zone.None)
-                {
-                    continue;
-                }
-
-                NetSegment seg = nm.m_segments.m_buffer[segId];
-                zonedBlocks += ZoneSingleBlock(zm, seg.m_blockStartLeft, targetZone, visitedBlocks);
-                zonedBlocks += ZoneSingleBlock(zm, seg.m_blockStartRight, targetZone, visitedBlocks);
-                zonedBlocks += ZoneSingleBlock(zm, seg.m_blockEndLeft, targetZone, visitedBlocks);
-                zonedBlocks += ZoneSingleBlock(zm, seg.m_blockEndRight, targetZone, visitedBlocks);
             }
 
-            return zonedBlocks;
-        }
-
-        private static int ZoneSingleBlock(
-            ZoneManager zm,
-            ushort blockId,
-            ItemClass.Zone targetZone,
-            HashSet<ushort> visitedBlocks)
-        {
-            if (blockId == 0 || !visitedBlocks.Add(blockId))
+            var blocks = zm.m_blocks.m_buffer;
+            // CreateBlock 初始有效掩码为零，按游戏的三个阶段计算地形、重叠与建筑占用。
+            foreach (var id in targets.Keys) if (!existing.Contains(id)) blocks[id].CalculateBlock1(id);
+            foreach (var id in targets.Keys) if (!existing.Contains(id)) blocks[id].CalculateBlock2(id);
+            foreach (var id in targets.Keys) if (!existing.Contains(id)) blocks[id].CalculateBlock3(id);
+            int changed = 0;
+            foreach (var pair in targets)
             {
-                return 0;
-            }
-
-            ZoneBlock block = zm.m_blocks.m_buffer[blockId];
-            if ((block.m_flags & ZoneBlock.FLAG_CREATED) == 0)
-            {
-                return 0;
-            }
-
-            int rows = block.RowCount;
-            bool changed = false;
-            for (int z = 0; z < rows; z++)
-            {
+                ushort id = pair.Key;
+                var block = blocks[id];
+                if ((block.m_flags & (ZoneBlock.FLAG_CREATED | ZoneBlock.FLAG_DELETED)) != ZoneBlock.FLAG_CREATED) continue;
+                ulong available = block.m_valid & ~(block.m_shared | block.m_occupied1 | block.m_occupied2);
+                Vec2 axis = new Vec2((float)Math.Cos(block.m_angle), (float)Math.Sin(block.m_angle)) * GridSpec.CellSizeMeters;
+                bool dirty = false;
+                for (int z = 0; z < block.RowCount; z++)
                 for (int x = 0; x < ZoneBlock.COLUMN_COUNT; x++)
                 {
-                    if (zm.m_blocks.m_buffer[blockId].SetZone(x, z, targetZone))
-                    {
-                        changed = true;
-                    }
+                    if ((available & (1UL << (8 * z + x))) == 0 || block.GetZone(x,z) != ItemClass.Zone.Unzoned) continue;
+                    var point = RoadCurve.XZ(block.m_position) + axis * (x - 3.5f) + axis.PerpendicularRight * (z - 3.5f);
+                    if (!outside.Contains(id) && !plan.Contains(point)) continue;
+                    if (!blocks[id].SetZone(x,z,pair.Value)) continue;
+                    if (existing.Contains(id))
+                        record.ZoneEdits.Add(new ZoneEdit(id, block, x, z, pair.Value));
+                    dirty = true;
+                }
+                if (dirty)
+                {
+                    blocks[id].RefreshZoning(id);
+                    changed++;
                 }
             }
-
-            if (changed)
-            {
-                zm.m_blocks.m_buffer[blockId].RefreshZoning(blockId);
-                return 1;
-            }
-
-            return 0;
+            return changed;
         }
 
         private static ItemClass.Zone ResolveTargetZone(GridZoneMode mode, bool isPerimeter)

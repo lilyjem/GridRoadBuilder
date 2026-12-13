@@ -12,7 +12,7 @@ namespace GridRoadBuilder.Core
         private const float Epsilon = .01f;
 
         public static List<RoadCoverage> Measure(Vec2 a, Vec2 b, IList<ExistingRoadSegment> roads,
-            float tolerance, float startHeight = float.NaN, float endHeight = float.NaN)
+            float tolerance, float startHeight = float.NaN, float endHeight = float.NaN, List<ushort> matched = null)
         {
             var intervals = new List<RoadCoverage>();
             float length = Vec2.Distance(a, b);
@@ -37,6 +37,7 @@ namespace GridRoadBuilder.Core
                     if (Math.Abs(road.StartHeight + s * dh - startHeight - from * grade) > 2f ||
                         Math.Abs(road.StartHeight + t * dh - startHeight - to * grade) > 2f) continue;
                 }
+                matched?.Add(road.SegmentId);
                 intervals.Add(new RoadCoverage
                 {
                     From = from, To = to,

@@ -85,6 +85,9 @@ namespace GridRoadBuilder
             true,
             true);
 
+        public static readonly SavedBool ZoneOutsidePerimeter = new SavedBool(
+            "GridRoadBuilder_ZoneOutsidePerimeter", SettingsFileName, false, true);
+
         public static readonly SavedInt AutoZoneMode = new SavedInt(
             "GridRoadBuilder_AutoZoneMode",
             SettingsFileName,

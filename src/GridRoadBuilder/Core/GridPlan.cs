@@ -64,6 +64,14 @@ namespace GridRoadBuilder.Core
         public bool IsValid;
         public string InvalidReason;
 
+        public bool Contains(Vec2 point)
+        {
+            Vec2 offset = point - CornerA;
+            float u = Vec2.Dot(offset, AxisU);
+            float v = Vec2.Dot(offset, AxisV) * WidthSign;
+            return u >= 0 && u <= LengthMeters && v >= 0 && v <= WidthMeters;
+        }
+
         public static GridPlan Invalid(string reason)
         {
             return new GridPlan

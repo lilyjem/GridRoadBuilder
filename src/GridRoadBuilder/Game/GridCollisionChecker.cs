@@ -12,6 +12,7 @@ namespace GridRoadBuilder.Game
         public SegmentCollisionFlags[] SegmentFlags;
         public SegmentElevationMode[] SegmentElevations;
         public bool[] SegmentReuseExisting;
+        internal readonly Dictionary<ushort, bool> ReusedRoads = new Dictionary<ushort, bool>();
         public float[] RawTerrainHeights;
         public float[] NodeHeights;
         public ushort[] SnappedNodeIds;
@@ -37,6 +38,7 @@ namespace GridRoadBuilder.Game
         internal void FinalizeSelection(GridPlan plan)
         {
             var nm = Singleton<NetManager>.instance;
+            foreach (ushort id in ReusedRoads.Keys) _segments[id] = nm.m_segments.m_buffer[id].m_buildIndex;
             NeedNode = new bool[plan.Nodes.Count];
             for (int i = 0; i < plan.Segments.Count; i++)
             {
@@ -552,8 +554,10 @@ namespace GridRoadBuilder.Game
             int buildingOverlapCount = 0;
             long totalCost = 0;
 
+            var matched = new List<ushort>();
             for (int i = 0; i < segCount; i++)
             {
+                matched.Clear();
                 GridSegment seg = plan.Segments[i];
                 Vec2 p0 = result.SnappedPositions[seg.StartNodeIndex];
                 Vec2 p1 = result.SnappedPositions[seg.EndNodeIndex];
@@ -568,8 +572,9 @@ namespace GridRoadBuilder.Game
                     continue;
                 }
                 if (autoConnectRoads && RoadCoverage.Full(RoadCoverage.Measure(p0, p1, _existingRoadSegments, 1.5f,
-                    result.NodeHeights[seg.StartNodeIndex], result.NodeHeights[seg.EndNodeIndex]), Vec2.Distance(p0, p1)))
+                    result.NodeHeights[seg.StartNodeIndex], result.NodeHeights[seg.EndNodeIndex], matched), Vec2.Distance(p0, p1)))
                 {
+                    foreach (ushort id in matched) result.ReusedRoads[id] = seg.IsPerimeter;
                     result.SegmentReuseExisting[i] = true;
                     result.SegmentFlags[i] = SegmentCollisionFlags.None;
                     result.ReusedSegmentCount++;

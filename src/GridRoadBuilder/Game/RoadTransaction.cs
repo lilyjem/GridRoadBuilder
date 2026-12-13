@@ -24,7 +24,7 @@ namespace GridRoadBuilder.Game
                 if (selection.NeedNode[i] && selection.SnappedNodeIds[i] == 0) nodes++;
             int segments = selection.BuildSegments.Count + selection.AutoConnectors.Count +
                            selection.SplitJunctionCount + selection.Splits.Count;
-            if (!_net.CheckLimits() || nodes > _net.m_nodes.m_size - _net.m_nodes.ItemCount() ||
+            if ((segments > 0 && !_net.CheckLimits()) || nodes > _net.m_nodes.m_size - _net.m_nodes.ItemCount() ||
                 segments > _net.m_segments.m_size - _net.m_segments.ItemCount())
                 throw new InvalidOperationException("道路节点或路段容量不足，请缩小范围");
             int cost = selection.EstimatedCost;
@@ -77,13 +77,13 @@ namespace GridRoadBuilder.Game
                 Record.TotalCost = _economy.FetchResource(EconomyManager.Resource.Construction, cost, roadClass);
                 if (Record.TotalCost != cost) throw new InvalidOperationException("扣款不足");
             }
-            Record.Capture(_net);
             foreach (var original in Originals) _net.ReleaseSegment(original.Key, true);
         }
 
         internal void Rollback()
         {
             var errors = new List<string>();
+            foreach (var edit in Record.ZoneEdits) Attempt(edit.Restore, errors);
             foreach (var ids in new[] { Record.SegmentIds, Replacements })
                 for (int i = ids.Count - 1; i >= 0; i--)
                 {

@@ -31,10 +31,10 @@ namespace GridRoadBuilder.Tests.Simulation
             return checker.Validate(plan,road,road,false,connect);
         }
 
-        private bool Build(GridValidationResult preview = null, bool skip = false)
+        private bool Build(GridValidationResult preview = null, bool skip = false, GridZoneMode zone = GridZoneMode.None)
         {
             bool? result = null;
-            GridRoadBuilderExecutor.BuildGridAsync(plan,preview ?? Preview(),road,road,GridZoneMode.None,skip,history,
+            GridRoadBuilderExecutor.BuildGridAsync(plan,preview ?? Preview(),road,road,zone,skip,history,
                 (ok,msg) => { Assert.Null(result); result=ok; });
             return result.Value;
         }

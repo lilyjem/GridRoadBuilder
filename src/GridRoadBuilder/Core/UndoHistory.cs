@@ -9,6 +9,7 @@ namespace GridRoadBuilder.Core
     {
         public readonly List<ushort> SegmentIds = new List<ushort>();
         public readonly List<ushort> NodeIds = new List<ushort>();
+        public virtual int ChangeCount => SegmentIds.Count + NodeIds.Count;
         public int TotalCost;
         internal virtual void Remap(ushort oldId, ushort newId, uint buildIndex) { }
         public string Summary = string.Empty;
@@ -59,7 +60,7 @@ namespace GridRoadBuilder.Core
                 return;
             }
 
-            if (record.SegmentIds.Count == 0 && record.NodeIds.Count == 0)
+            if (record.ChangeCount == 0)
             {
                 return;
             }

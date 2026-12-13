@@ -621,7 +621,7 @@ namespace GridRoadBuilder.Tool
                         }
                         UpdatePanelStatus();
                     });
-                });
+                }, ModSettings.ZoneOutsidePerimeter.value);
         }
 
         private void RecomputePreview()

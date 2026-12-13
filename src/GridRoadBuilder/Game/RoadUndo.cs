@@ -84,8 +84,47 @@ namespace GridRoadBuilder.Game
         }
     }
 
+    internal sealed class ZoneEdit
+    {
+        private readonly ushort _id, _segment;
+        private readonly int _x, _z;
+        private readonly uint _build;
+        private readonly ItemClass.Zone _zone;
+        private bool _restored;
+
+        internal ZoneEdit(ushort id, ZoneBlock before, int x, int z, ItemClass.Zone zone)
+        {
+            _id = id;
+            _segment = before.m_segment;
+            _build = before.m_buildIndex;
+            _x = x;
+            _z = z;
+            _zone = zone;
+        }
+
+        internal void Validate()
+        {
+            if (_restored) return;
+            var block = Singleton<ZoneManager>.instance.m_blocks.m_buffer[_id];
+            if (block.m_buildIndex != _build || block.m_segment != _segment || block.GetZone(_x, _z) != _zone)
+                throw new InvalidOperationException("复用道路的分区已被修改");
+        }
+
+        internal void Restore()
+        {
+            if (_restored) return;
+            Validate();
+            var blocks = Singleton<ZoneManager>.instance.m_blocks.m_buffer;
+            blocks[_id].SetZone(_x, _z, ItemClass.Zone.Unzoned);
+            _restored = true;
+            blocks[_id].RefreshZoning(_id);
+        }
+    }
+
     internal sealed class RoadBuildRecord : GridBuildRecord
     {
+        public override int ChangeCount => base.ChangeCount + ZoneEdits.Count;
+        internal readonly List<ZoneEdit> ZoneEdits = new List<ZoneEdit>();
         internal readonly List<ushort> Junctions = new List<ushort>();
         internal readonly List<ushort> Replacements = new List<ushort>();
         internal readonly Dictionary<ushort, SegmentSnapshot> Originals = new Dictionary<ushort, SegmentSnapshot>();
@@ -121,6 +160,7 @@ namespace GridRoadBuilder.Game
 
         private void ValidateUndo(NetManager net)
         {
+            foreach (var edit in ZoneEdits) edit.Validate();
             foreach (var item in _created)
                 if (!item.Value.Matches(net.m_segments.m_buffer[item.Key]))
                     throw new InvalidOperationException("路段或分区已更改，保留现状");
@@ -168,6 +208,7 @@ namespace GridRoadBuilder.Game
                 throw;
             }
             foreach (var item in staged) _restored.Add(item.Key, item.Value);
+            foreach (var edit in ZoneEdits) edit.Restore();
             foreach (var id in _created.Keys.ToArray())
             {
                 try { net.ReleaseSegment(id, true); }
