@@ -84,7 +84,7 @@ namespace GridRoadBuilder.UI
             canFocus = true;
             isInteractive = true;
             width = 368f;
-            height = 591f;
+            height = 611f;
 
             UIView view = GetUIView();
             float viewW = view != null ? view.fixedWidth : 1920f;
@@ -201,33 +201,25 @@ namespace GridRoadBuilder.UI
                     break;
                 case GridDrawStage.SelectingWidth:
                     _stageLabel.text = "步骤 3/3: 移动确定宽度，左键建造网格";
-                    if (plan != null && plan.IsValid)
-                    {
-                        _metricsLabel.text = string.Format(
-                            "{0}x{1} 路网 | {2:F0}m x {3:F0}m | {4:F1}° | {5} 段",
-                            plan.Columns,
-                            plan.Rows,
-                            plan.LengthMeters,
-                            plan.WidthMeters,
-                            plan.RotationDegrees,
-                            plan.Segments.Count);
-                        if (Math.Abs(plan.RemainderX) > .01f || Math.Abs(plan.RemainderZ) > .01f)
-                            _metricsLabel.text += string.Format("\n相对最佳布局余量  横 {0:+0.##;-0.##;0}m  纵 {1:+0.##;-0.##;0}m",
-                                plan.RemainderX, plan.RemainderZ);
-                    }
-                    else
-                    {
-                        _metricsLabel.text = plan != null && !string.IsNullOrEmpty(plan.InvalidReason)
-                            ? plan.InvalidReason
-                            : "继续拖动以展开网格宽度";
-                    }
-
+                    _metricsLabel.text = plan != null && !string.IsNullOrEmpty(plan.InvalidReason)
+                        ? plan.InvalidReason : "继续拖动以展开网格宽度";
                     if (validation != null)
                     {
+                        _metricsLabel.text = string.Format("{0}×{1} 街区 · {2:F0}×{3:F0}m · {4:F1}°\n需 {5} 节点 · {6} 路段（含临时替换）",
+                            plan.Columns - 1, plan.Rows - 1, plan.LengthMeters, plan.WidthMeters, plan.RotationDegrees,
+                            validation.RequiredNodes, validation.RequiredSegments);
+                        if (Math.Abs(plan.RemainderX) > .01f || Math.Abs(plan.RemainderZ) > .01f)
+                            _metricsLabel.text += string.Format("\n最佳跨度余量  横 {0:+0.##;-0.##;0}m  纵 {1:+0.##;-0.##;0}m",
+                                plan.RemainderX, plan.RemainderZ);
                         int displayCost = validation.EstimatedCost / 100;
                         if (validation.HasConflicts)
                             _stageLabel.text = "按住空格冻结预览，悬停冲突路段查看原因";
-                        if (validation.HasConflicts && ModSettings.BlockOnCollision.value)
+                        if (validation.CapacityExceeded)
+                        {
+                            _costLabel.text = "路网容量不足，请缩小范围 · 不扣费";
+                            _costLabel.textColor = new Color32(255, 100, 100, 255);
+                        }
+                        else if (validation.HasConflicts && ModSettings.BlockOnCollision.value)
                         {
                             _costLabel.text = "已阻止整批建造 · 不扣费";
                             _costLabel.textColor = new Color32(255, 100, 100, 255);
@@ -470,9 +462,9 @@ namespace GridRoadBuilder.UI
             _metricsLabel.textScale = 0.78f;
             _metricsLabel.textColor = new Color32(225, 225, 225, 255);
             _metricsLabel.wordWrap = true;
-            _metricsLabel.height = 30f;
+            _metricsLabel.height = 50f;
 
-            y += 30f;
+            y += 50f;
             _costLabel = CreateLabel("预估费用: --", 14f, y, width - 28f);
             _costLabel.textScale = 0.84f;
             _costLabel.textColor = new Color32(255, 220, 110, 255);

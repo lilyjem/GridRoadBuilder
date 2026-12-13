@@ -6,6 +6,13 @@ using UnityEngine;
 
 namespace GridRoadBuilder.Game
 {
+    public sealed class BuildControl
+    {
+        public volatile bool Cancelled;
+        public Action<int, int> Progress;
+        public Action<Action> NextFrame;
+    }
+
     /// <summary>
     /// Executes road grid creation, existing-road edge reuse, mid-segment T-junction splits,
     /// auto-connecting, cost deduction, auto-zoning, and undo rollbacks on the simulation thread.
@@ -21,7 +28,7 @@ namespace GridRoadBuilder.Game
             bool skipConflictingSegments,
             UndoHistory history,
             Action<bool, string> onCompleted,
-            bool zoneOutside = false)
+            bool zoneOutside = false, BuildControl control = null)
         {
             if (interiorRoad == null) interiorRoad = perimeterRoad;
             if (perimeterRoad == null) perimeterRoad = interiorRoad;
@@ -45,41 +52,65 @@ namespace GridRoadBuilder.Game
                 return;
             }
 
-            sim.AddAction(() =>
+            RoadTransaction tx = null;
+            IEnumerator<int> steps = null;
+            int total = 0;
+            uint buildIndex = 0;
+            Action advance = null;
+            advance = () =>
             {
-                var tx = new RoadTransaction();
                 bool success = false;
                 string message;
                 try
                 {
-                    if (validation == null) throw new InvalidOperationException("缺少建造预览");
-                    var checker = new GridCollisionChecker();
-                    checker.RefreshSnapshot();
-                    var current = checker.Validate(validation.SourcePlan, perimeterRoad, interiorRoad,
-                        validation.TerrainAdaptation, validation.AutoConnectRoads);
-                    if (!validation.SameSelection(current)) throw new InvalidOperationException("现场已变化，请重新预览");
-                    if (!skipConflictingSegments && current.HasConflicts) throw new InvalidOperationException(current.SummaryText);
-                    if (current.BuildSegments.Count == 0 && (zoneMode == GridZoneMode.None || current.ReusedRoads.Count == 0))
-                        throw new InvalidOperationException("没有可新建的路段");
-                    tx.CheckCapacity(current);
-                    Build(tx, current.EffectivePlan, current, perimeterRoad, interiorRoad, zoneMode, zoneOutside);
+                    if (control != null && control.Cancelled) throw new OperationCanceledException();
+                    if (steps == null)
+                    {
+                        tx = new RoadTransaction();
+                        if (validation == null) throw new InvalidOperationException("缺少建造预览");
+                        var checker = new GridCollisionChecker();
+                        checker.RefreshSnapshot();
+                        var current = checker.Validate(validation.SourcePlan, perimeterRoad, interiorRoad,
+                            validation.TerrainAdaptation, validation.AutoConnectRoads);
+                        if (!validation.SameSelection(current)) throw new InvalidOperationException("现场已变化，请重新预览");
+                        if (!skipConflictingSegments && current.HasConflicts) throw new InvalidOperationException(current.SummaryText);
+                        if (current.BuildSegments.Count == 0 && (zoneMode == GridZoneMode.None || current.ReusedRoads.Count == 0))
+                            throw new InvalidOperationException("没有可新建的路段");
+                        tx.CheckCapacity(current);
+                        total = current.BuildSegments.Count + current.AutoConnectors.Count;
+                        steps = Build(tx, current.EffectivePlan, current, perimeterRoad, interiorRoad, zoneMode, zoneOutside);
+                    }
+                    else if (sim.m_currentBuildIndex != buildIndex)
+                        throw new InvalidOperationException("分批建造期间城市发生变化，请重新预览");
+
+                    while (steps.MoveNext())
+                    {
+                        if (control == null || control.NextFrame == null) continue;
+                        buildIndex = sim.m_currentBuildIndex;
+                        control.Progress?.Invoke(steps.Current, total);
+                        control.NextFrame(() => sim.AddAction(advance));
+                        return;
+                    }
                     if (tx.Record.ChangeCount == 0) throw new InvalidOperationException("没有可填充的分区");
+                    control?.Progress?.Invoke(total, total);
                     history?.Push(tx.Record);
                     message = "已建造: " + tx.Record.Summary;
                     success = true;
                 }
                 catch (Exception ex)
                 {
-                    if (!(ex is InvalidOperationException)) Debug.LogException(ex);
-                    message = "建造失败: " + ex.Message;
-                    try { tx.Rollback(); }
+                    if (!(ex is InvalidOperationException) && !(ex is OperationCanceledException)) Debug.LogException(ex);
+                    message = ex is OperationCanceledException ? "已取消建造" : "建造失败: " + ex.Message;
+                    try { tx?.Rollback(); }
                     catch (Exception recovery) { message += "，恢复未完成: " + recovery.Message; }
                 }
+                steps?.Dispose();
                 onCompleted?.Invoke(success, message);
-            });
+            };
+            sim.AddAction(advance);
         }
 
-        private static void Build(RoadTransaction tx, GridPlan plan, GridValidationResult selection,
+        private static IEnumerator<int> Build(RoadTransaction tx, GridPlan plan, GridValidationResult selection,
             NetInfo perimeter, NetInfo interior, GridZoneMode zone, bool zoneOutside)
         {
             var nm = Singleton<NetManager>.instance;
@@ -104,22 +135,28 @@ namespace GridRoadBuilder.Game
             foreach (var split in selection.Splits)
                 SplitExistingSegmentForNodes(tx, nm, split.Key, split.Value, selection, resolved);
 
-            for (int i = 0; i < resolved.Length; i++)
-            {
-                if (!selection.NeedNode[i] || resolved[i] != 0) continue;
-                var pos = selection.SnappedPositions[i];
-                resolved[i] = tx.Node(roads[i], new Vector3(pos.X, selection.NodeHeights[i], pos.Z));
-            }
-
+            const int batchSize = 32;
+            int total = selection.BuildSegments.Count + selection.AutoConnectors.Count;
             var grid = new List<ushort>();
             foreach (int i in selection.BuildSegments)
             {
                 var seg = plan.Segments[i];
+                foreach (int node in new[] { seg.StartNodeIndex, seg.EndNodeIndex })
+                {
+                    if (resolved[node] != 0) continue;
+                    var pos = selection.SnappedPositions[node];
+                    resolved[node] = tx.Node(roads[node], new Vector3(pos.X, selection.NodeHeights[node], pos.Z));
+                }
                 grid.Add(tx.Segment(types[grid.Count], resolved[seg.StartNodeIndex], resolved[seg.EndNodeIndex]));
+                if (grid.Count % batchSize == 0 && grid.Count < total) yield return grid.Count;
             }
             foreach (var link in selection.AutoConnectors)
+            {
                 tx.Segment(RoadPrefabCatalog.ResolveEffectiveRoad(perimeter, link.ElevationMode),
                     resolved[link.GridNodeIndex], link.ExistingNodeId);
+                int completed = tx.Record.SegmentIds.Count;
+                if (completed % batchSize == 0 && completed < total) yield return completed;
+            }
 
             tx.Commit(selection.EstimatedCost, perimeter.m_class);
             int blocks = zone == GridZoneMode.None || zm == null ? 0 :

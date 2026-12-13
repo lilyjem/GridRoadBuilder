@@ -32,6 +32,7 @@ namespace GridRoadBuilder.Tool
         private string _feedbackMessage;
         private bool _feedbackIsError;
         private bool _isBuilding;
+        private BuildControl _activeBuild;
         private bool _cursorSnappedToRoad;
         private float _previewWidth;
         private GridFit _previewFit;
@@ -132,6 +133,7 @@ namespace GridRoadBuilder.Tool
 
         protected override void OnDisable()
         {
+            if (_activeBuild != null) _activeBuild.Cancelled = true;
             _stateMachine.Reset();
             _currentPlan = null;
             _currentValidation = null;
@@ -254,7 +256,7 @@ namespace GridRoadBuilder.Tool
             DrainMainThreadActions();
             ShowToolInfo(false, null, Vector3.zero);
 
-            if (!IsMouseOverWorld())
+            if (_isBuilding || !IsMouseOverWorld())
             {
                 return;
             }
@@ -305,6 +307,17 @@ namespace GridRoadBuilder.Tool
 
             if (e == null)
             {
+                return;
+            }
+
+            if (_isBuilding)
+            {
+                if (e.type == EventType.keyDown && e.keyCode == KeyCode.Escape && _activeBuild != null)
+                {
+                    _activeBuild.Cancelled = true;
+                    e.Use();
+                }
+                if (e.type == EventType.mouseDown && IsMouseOverWorld()) e.Use();
                 return;
             }
 
@@ -582,6 +595,14 @@ namespace GridRoadBuilder.Tool
                 return;
             }
 
+            if (_currentValidation != null && _currentValidation.CapacityExceeded)
+            {
+                _feedbackMessage = "道路节点或路段容量不足，请缩小范围";
+                _feedbackIsError = true;
+                UpdatePanelStatus();
+                return;
+            }
+
             if (_currentValidation != null && !_currentValidation.CanAfford)
             {
                 _feedbackMessage = string.Format("资金不足，需要 ₡{0:N0}", _currentValidation.EstimatedCost / 100);
@@ -612,6 +633,15 @@ namespace GridRoadBuilder.Tool
             _feedbackIsError = false;
             UpdatePanelStatus();
 
+            _activeBuild = new BuildControl
+            {
+                NextFrame = action => ColossalFramework.Threading.ThreadHelper.dispatcher.Dispatch(action),
+                Progress = (done, total) => EnqueueMainThread(() =>
+                {
+                    _feedbackMessage = string.Format("正在建造 {0}/{1} 段 · Esc 取消", done, total);
+                    UpdatePanelStatus();
+                })
+            };
             GridRoadBuilderExecutor.BuildGridAsync(
                 planToBuild,
                 validationToUse,
@@ -625,6 +655,7 @@ namespace GridRoadBuilder.Tool
                     EnqueueMainThread(() =>
                     {
                         _isBuilding = false;
+                        _activeBuild = null;
                         _collisionChecker.RefreshSnapshot();
                         _feedbackMessage = msg;
                         _feedbackIsError = !success;
@@ -634,7 +665,7 @@ namespace GridRoadBuilder.Tool
                         }
                         UpdatePanelStatus();
                     });
-                }, ModSettings.ZoneOutsidePerimeter.value);
+                }, ModSettings.ZoneOutsidePerimeter.value, _activeBuild);
         }
 
         private GridSpec CurrentSpec()

@@ -6,7 +6,7 @@ using UnityEngine;
 
 namespace GridRoadBuilder.Game
 {
-    // 一个模拟线程操作内暂存新增对象。替换段全部建立后才移除原路。
+    // 在模拟线程暂存新增对象。替换段全部建立后才移除原路。
     internal sealed class RoadTransaction
     {
         private readonly SimulationManager _sim = Singleton<SimulationManager>.instance;
@@ -17,15 +17,12 @@ namespace GridRoadBuilder.Game
         internal List<ushort> Replacements => Record.Replacements;
         internal Dictionary<ushort, SegmentSnapshot> Originals => Record.Originals;
 
+        private readonly Dictionary<ushort, uint> _segmentBuilds = new Dictionary<ushort, uint>();
+        private readonly Dictionary<ushort, uint> _nodeBuilds = new Dictionary<ushort, uint>();
+
         internal void CheckCapacity(GridValidationResult selection)
         {
-            int nodes = 0;
-            for (int i = 0; i < selection.NeedNode.Length; i++)
-                if (selection.NeedNode[i] && selection.SnappedNodeIds[i] == 0) nodes++;
-            int segments = selection.BuildSegments.Count + selection.AutoConnectors.Count +
-                           selection.SplitJunctionCount + selection.Splits.Count;
-            if ((segments > 0 && !_net.CheckLimits()) || nodes > _net.m_nodes.m_size - _net.m_nodes.ItemCount() ||
-                segments > _net.m_segments.m_size - _net.m_segments.ItemCount())
+            if (!selection.HasCapacity(_net))
                 throw new InvalidOperationException("道路节点或路段容量不足，请缩小范围");
             int cost = selection.EstimatedCost;
             if (cost > 0 && (_economy == null || _economy.PeekResource(EconomyManager.Resource.Construction, cost) < cost))
@@ -35,15 +32,20 @@ namespace GridRoadBuilder.Game
         internal ushort Node(NetInfo info, Vector3 position, bool junction = false)
         {
             ushort id = 0;
+            uint buildIndex = _sim.m_currentBuildIndex++;
             try
             {
-                if (!_net.CreateNode(out id, ref _sim.m_randomizer, info, position, _sim.m_currentBuildIndex++))
+                if (!_net.CreateNode(out id, ref _sim.m_randomizer, info, position, buildIndex))
                     throw new InvalidOperationException("创建节点失败");
                 return id;
             }
             finally
             {
-                if (id != 0) (junction ? Junctions : Record.NodeIds).Add(id);
+                if (id != 0)
+                {
+                    _nodeBuilds[id] = buildIndex;
+                    (junction ? Junctions : Record.NodeIds).Add(id);
+                }
             }
         }
 
@@ -56,17 +58,22 @@ namespace GridRoadBuilder.Game
             if (dir.sqrMagnitude < 1e-4f) throw new InvalidOperationException("道路端点重合");
             dir.Normalize();
             ushort id = 0;
+            uint buildIndex = _sim.m_currentBuildIndex++;
             try
             {
                 if (!_net.CheckLimits() || !_net.CreateSegment(out id, ref _sim.m_randomizer, info, a, b,
-                    replacement ? start : dir, replacement ? end : -dir, _sim.m_currentBuildIndex++, 0, invert))
+                    replacement ? start : dir, replacement ? end : -dir, buildIndex, 0, invert))
                     throw new InvalidOperationException("创建路段失败");
                 return id;
             }
             finally
             {
                 // 游戏可能在写回 ID 后初始化车道时抛出异常。
-                if (id != 0) (replacement ? Replacements : Record.SegmentIds).Add(id);
+                if (id != 0)
+                {
+                    _segmentBuilds[id] = buildIndex;
+                    (replacement ? Replacements : Record.SegmentIds).Add(id);
+                }
             }
         }
 
@@ -88,7 +95,8 @@ namespace GridRoadBuilder.Game
                 for (int i = ids.Count - 1; i >= 0; i--)
                 {
                     ushort id = ids[i];
-                    if ((_net.m_segments.m_buffer[id].m_flags & NetSegment.Flags.Created) != 0)
+                    if (_net.m_segments.m_buffer[id].m_buildIndex == _segmentBuilds[id] &&
+                        (_net.m_segments.m_buffer[id].m_flags & NetSegment.Flags.Created) != 0)
                         Attempt(() => _net.ReleaseSegment(id, true), errors);
                 }
             foreach (var entry in Originals)
@@ -100,7 +108,7 @@ namespace GridRoadBuilder.Game
                 foreach (ushort id in ids)
                 {
                     var node = _net.m_nodes.m_buffer[id];
-                    if ((node.m_flags & NetNode.Flags.Created) != 0 && node.CountSegments() == 0)
+                    if (node.m_buildIndex == _nodeBuilds[id] && (node.m_flags & NetNode.Flags.Created) != 0 && node.CountSegments() == 0)
                         Attempt(() => _net.ReleaseNode(id), errors);
                 }
             if (Record.TotalCost > 0)

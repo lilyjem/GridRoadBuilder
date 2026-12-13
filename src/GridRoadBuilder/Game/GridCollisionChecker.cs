@@ -72,6 +72,13 @@ namespace GridRoadBuilder.Game
             }
         }
 
+        internal bool HasCapacity(NetManager nm)
+        {
+            return RequiredSegments == 0 || (nm.CheckLimits() &&
+                RequiredNodes <= nm.m_nodes.m_size - nm.m_nodes.ItemCount() &&
+                RequiredSegments <= nm.m_segments.m_size - nm.m_segments.ItemCount());
+        }
+
         internal bool SameSelection(GridValidationResult other)
         {
             return EstimatedCost == other.EstimatedCost &&
@@ -90,6 +97,8 @@ namespace GridRoadBuilder.Game
         public int SplitJunctionCount;
         public int ReusedSegmentCount;
         public int EstimatedCost;
+        public int RequiredNodes, RequiredSegments;
+        public bool CapacityExceeded;
         public bool CanAfford = true;
         public string SummaryText = string.Empty;
 
@@ -711,6 +720,13 @@ namespace GridRoadBuilder.Game
             }
 
             result.FinalizeSelection(plan);
+            for (int i = 0; i < nodeCount; i++)
+                if (result.NeedNode[i] && result.SnappedNodeIds[i] == 0 && result.SplitTargetSegmentIds[i] == 0)
+                    result.RequiredNodes++;
+            result.RequiredNodes += result.SplitJunctionCount;
+            result.RequiredSegments = result.BuildSegments.Count + result.AutoConnectors.Count +
+                                      result.SplitJunctionCount + result.Splits.Count;
+            result.CapacityExceeded = !result.HasCapacity(Singleton<NetManager>.instance);
             // 只有能实际连接的支路才参与预览和计费。
             for (int i = 0; i < result.AutoConnectors.Count; i++)
             {
