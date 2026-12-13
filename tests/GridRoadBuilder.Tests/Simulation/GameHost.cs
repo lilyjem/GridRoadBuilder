@@ -128,7 +128,7 @@ public struct ZoneBlock
 public class ZoneManager { public Array16<ZoneBlock> m_blocks = new Array16<ZoneBlock>(); }
 public struct NetNode
 {
-    public enum Flags { Created=1, Underground=2 }
+    public enum Flags { Created=1, Underground=2, Middle=32 }
     public Flags m_flags;
     public uint m_buildIndex;
     public Vector3 m_position;
@@ -144,7 +144,18 @@ public struct NetSegment
     public NetInfo Info;
     public Vector3 m_startDirection, m_endDirection;
     public ushort m_startNode, m_endNode, m_blockStartLeft, m_blockEndLeft, m_blockStartRight, m_blockEndRight;
-    public Vector3 GetClosestPosition(Vector3 p) => p;
+    public static void CalculateMiddlePoints(Vector3 a,Vector3 start,Vector3 d,Vector3 end,
+        bool smoothStart,bool smoothEnd,out Vector3 b,out Vector3 c)
+    {
+        float scale=Vector3.Distance(a,d)/3;
+        b=a+start*scale;
+        c=d+end*scale;
+        if (start.z != 0 && start.x != 0)
+        {
+            b=a+start*(scale*1.25f);
+            c=d+end*(scale*1.25f);
+        }
+    }
 }
 public class NetManager
 {

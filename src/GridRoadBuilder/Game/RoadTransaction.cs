@@ -7,15 +7,22 @@ using UnityEngine;
 namespace GridRoadBuilder.Game
 {
     // 一个模拟线程操作内暂存新增对象。替换段全部建立后才移除原路。
+    internal sealed class RoadBuildRecord : GridBuildRecord
+    {
+        internal readonly List<ushort> Junctions = new List<ushort>();
+        internal readonly List<ushort> Replacements = new List<ushort>();
+        internal readonly Dictionary<ushort, NetSegment> Originals = new Dictionary<ushort, NetSegment>();
+    }
+
     internal sealed class RoadTransaction
     {
         private readonly SimulationManager _sim = Singleton<SimulationManager>.instance;
         private readonly NetManager _net = Singleton<NetManager>.instance;
         private readonly EconomyManager _economy = Singleton<EconomyManager>.instance;
-        internal readonly GridBuildRecord Record = new GridBuildRecord();
-        internal readonly List<ushort> Junctions = new List<ushort>();
-        internal readonly List<ushort> Replacements = new List<ushort>();
-        internal readonly Dictionary<ushort, NetSegment> Originals = new Dictionary<ushort, NetSegment>();
+        internal readonly RoadBuildRecord Record = new RoadBuildRecord();
+        internal List<ushort> Junctions => Record.Junctions;
+        internal List<ushort> Replacements => Record.Replacements;
+        internal Dictionary<ushort, NetSegment> Originals => Record.Originals;
 
         internal void CheckCapacity(GridValidationResult selection)
         {
@@ -47,7 +54,8 @@ namespace GridRoadBuilder.Game
             }
         }
 
-        internal ushort Segment(NetInfo info, ushort a, ushort b, bool replacement = false)
+        internal ushort Segment(NetInfo info, ushort a, ushort b, bool replacement = false,
+            Vector3 start = default(Vector3), Vector3 end = default(Vector3), bool invert = false)
         {
             if (a == 0 || b == 0 || a == b) throw new InvalidOperationException("道路端点无效");
             Vector3 dir = _net.m_nodes.m_buffer[b].m_position - _net.m_nodes.m_buffer[a].m_position;
@@ -58,7 +66,7 @@ namespace GridRoadBuilder.Game
             try
             {
                 if (!_net.CheckLimits() || !_net.CreateSegment(out id, ref _sim.m_randomizer, info, a, b,
-                    dir, -dir, _sim.m_currentBuildIndex++, 0, false))
+                    replacement ? start : dir, replacement ? end : -dir, _sim.m_currentBuildIndex++, 0, invert))
                     throw new InvalidOperationException("创建路段失败");
                 return id;
             }

@@ -17,6 +17,8 @@ namespace GridRoadBuilder.Game
         public ushort[] SnappedNodeIds;
         public ushort[] SplitTargetSegmentIds;
         public Vec2[] SnappedPositions;
+        internal float[] SplitT;
+        internal Vector3[] SplitDirections;
         public readonly List<ConnectorLink> AutoConnectors = new List<ConnectorLink>();
         public bool TerrainAdaptation;
         public bool AutoConnectRoads;
@@ -54,8 +56,8 @@ namespace GridRoadBuilder.Game
                 }
                 if (target != 0)
                 {
-                    SplitJunctionCount++;
                     if (!Splits.ContainsKey(target)) Splits.Add(target, new List<int>());
+                    if (!Splits[target].Any(j => SplitT[j] == SplitT[i])) SplitJunctionCount++;
                     Splits[target].Add(i);
                     _segments[target] = nm.m_segments.m_buffer[target].m_buildIndex;
                 }
@@ -68,6 +70,7 @@ namespace GridRoadBuilder.Game
                 SegmentFlags.SequenceEqual(other.SegmentFlags) && SegmentReuseExisting.SequenceEqual(other.SegmentReuseExisting) &&
                 SegmentElevations.SequenceEqual(other.SegmentElevations) && NodeHeights.SequenceEqual(other.NodeHeights) &&
                 SnappedNodeIds.SequenceEqual(other.SnappedNodeIds) && SnappedPositions.SequenceEqual(other.SnappedPositions) &&
+                SplitT.SequenceEqual(other.SplitT) && SplitDirections.SequenceEqual(other.SplitDirections) &&
                 SplitTargetSegmentIds.SequenceEqual(other.SplitTargetSegmentIds) && AutoConnectors.SequenceEqual(other.AutoConnectors) &&
                 _nodes.SequenceEqual(other._nodes) && _segments.SequenceEqual(other._segments);
         }
@@ -109,6 +112,7 @@ namespace GridRoadBuilder.Game
             }
         }
 
+        private readonly Dictionary<ushort, RoadCurve> _curves = new Dictionary<ushort, RoadCurve>();
         private readonly ObstacleSpatialIndex _spatialIndex = new ObstacleSpatialIndex();
         private readonly List<AreaRect> _unlockedAreas = new List<AreaRect>();
         private readonly List<ExistingRoadNode> _existingRoadNodes = new List<ExistingRoadNode>();
@@ -116,6 +120,7 @@ namespace GridRoadBuilder.Game
 
         public void RefreshSnapshot()
         {
+            _curves.Clear();
             _spatialIndex.Clear();
             _unlockedAreas.Clear();
             _existingRoadNodes.Clear();
@@ -163,16 +168,24 @@ namespace GridRoadBuilder.Game
 
                     Vec2 p0 = new Vec2(startNode.m_position.x, startNode.m_position.z);
                     Vec2 p1 = new Vec2(endNode.m_position.x, endNode.m_position.z);
-                    _spatialIndex.AddRoadSegment(p0, p1, seg.Info.m_halfWidth);
-                    _existingRoadSegments.Add(new ExistingRoadSegment
+                    var curve = new RoadCurve(seg, startNode, endNode);
+                    _curves.Add(s, curve);
+                    int samples = curve.Samples;
+                    var previous = startNode.m_position;
+                    for (int j = 1; j <= samples; j++)
                     {
-                        SegmentId = s,
-                        StartPos = p0,
-                        EndPos = p1,
-                        StartHeight = startNode.m_position.y,
-                        EndHeight = endNode.m_position.y,
-                        HalfWidth = seg.Info.m_halfWidth
-                    });
+                        float t = (float)j / samples;
+                        var next = curve.Position(t);
+                        var piece = new ExistingRoadSegment
+                        {
+                            SegmentId = s, StartT = (float)(j - 1) / samples, EndT = t,
+                            StartPos = RoadCurve.XZ(previous), EndPos = RoadCurve.XZ(next),
+                            StartHeight = previous.y, EndHeight = next.y, HalfWidth = seg.Info.m_halfWidth
+                        };
+                        _spatialIndex.AddRoadSegment(piece.StartPos, piece.EndPos, piece.HalfWidth);
+                        _existingRoadSegments.Add(piece);
+                        previous = next;
+                    }
 
                     if ((startNode.m_flags & NetNode.Flags.Underground) == 0 && seenRoadNodes.Add(startId))
                     {
@@ -269,7 +282,9 @@ namespace GridRoadBuilder.Game
                 out t);
             if (segIdx >= 0)
             {
-                snappedXZ = proj;
+                var piece = _existingRoadSegments[segIdx];
+                var curve = _curves[piece.SegmentId];
+                snappedXZ = RoadCurve.XZ(curve.Position(curve.Project(rawXZ, piece.StartT, piece.EndT)));
                 return true;
             }
 
@@ -363,6 +378,8 @@ namespace GridRoadBuilder.Game
 
             result.SnappedNodeIds = new ushort[nodeCount];
             result.SplitTargetSegmentIds = new ushort[nodeCount];
+            result.SplitT = new float[nodeCount];
+            result.SplitDirections = new Vector3[nodeCount];
             result.SnappedPositions = new Vec2[nodeCount];
             for (int i = 0; i < nodeCount; i++)
             {
@@ -404,14 +421,23 @@ namespace GridRoadBuilder.Game
                         out proj,
                         out projH,
                         out t);
-                    if (segIdx >= 0 && t > 0.08f && t < 0.92f)
+                    if (segIdx >= 0)
                     {
-                        result.SplitTargetSegmentIds[i] = _existingRoadSegments[segIdx].SegmentId;
-                        result.SnappedPositions[i] = proj;
-                        result.NodeHeights[i] = projH;
+                        var piece = _existingRoadSegments[segIdx];
+                        var curve = _curves[piece.SegmentId];
+                        t = curve.Project(pos, piece.StartT, piece.EndT);
+                        if (t <= 0.001f || t >= 0.999f) continue;
+                        var point = curve.Position(t);
+                        result.SplitTargetSegmentIds[i] = piece.SegmentId;
+                        result.SplitT[i] = t;
+                        result.SplitDirections[i] = curve.Heading(t);
+                        result.SnappedPositions[i] = RoadCurve.XZ(point);
+                        result.NodeHeights[i] = point.y;
                         result.SplitJunctionCount++;
                     }
                 }
+
+                MergeNearbySplits(result);
 
                 // 2) For perimeter intersection nodes not snapped or split, look for nearby existing road nodes to connect
                 for (int i = 0; i < nodeCount; i++)
@@ -654,6 +680,34 @@ namespace GridRoadBuilder.Game
             }
 
             return result;
+        }
+
+        private static void MergeNearbySplits(GridValidationResult result)
+        {
+            if (result.SplitJunctionCount < 2) return;
+            var groups = Enumerable.Range(0, result.SplitTargetSegmentIds.Length)
+                .Where(i => result.SplitTargetSegmentIds[i] != 0)
+                .GroupBy(i => result.SplitTargetSegmentIds[i]);
+            foreach (var group in groups)
+            {
+                int previous = -1;
+                foreach (var i in group.OrderBy(index => result.SplitT[index]))
+                {
+                    if (previous >= 0)
+                    {
+                        float dh = result.NodeHeights[i] - result.NodeHeights[previous];
+                        if (Vec2.DistanceSq(result.SnappedPositions[i], result.SnappedPositions[previous]) + dh * dh < 36f)
+                        {
+                            result.SnappedPositions[i] = result.SnappedPositions[previous];
+                            result.NodeHeights[i] = result.NodeHeights[previous];
+                            result.SplitDirections[i] = result.SplitDirections[previous];
+                            result.SplitT[i] = result.SplitT[previous];
+                            continue;
+                        }
+                    }
+                    previous = i;
+                }
+            }
         }
 
         public static int EstimateSegmentCost(

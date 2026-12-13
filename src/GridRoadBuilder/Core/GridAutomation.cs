@@ -41,6 +41,7 @@ namespace GridRoadBuilder.Core
     public struct ExistingRoadSegment
     {
         public ushort SegmentId;
+        public float StartT, EndT;
         public Vec2 StartPos;
         public Vec2 EndPos;
         public float StartHeight;

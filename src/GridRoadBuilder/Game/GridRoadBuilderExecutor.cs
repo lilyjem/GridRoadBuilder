@@ -12,13 +12,6 @@ namespace GridRoadBuilder.Game
     /// </summary>
     public static class GridRoadBuilderExecutor
     {
-        private struct SplitEntry
-        {
-            public int GridNodeIndex;
-            public float T;
-            public Vector3 Position;
-        }
-
         public static void BuildGridAsync(
             GridPlan plan,
             GridValidationResult validation,
@@ -107,7 +100,7 @@ namespace GridRoadBuilder.Game
             }
 
             foreach (var split in selection.Splits)
-                SplitExistingSegmentForNodes(tx, nm, split.Key, split.Value, plan, selection, resolved);
+                SplitExistingSegmentForNodes(tx, nm, split.Key, split.Value, selection, resolved);
 
             for (int i = 0; i < resolved.Length; i++)
             {
@@ -134,7 +127,7 @@ namespace GridRoadBuilder.Game
         }
 
         private static void SplitExistingSegmentForNodes(RoadTransaction tx, NetManager nm, ushort existingSegId,
-            List<int> gridNodeIndices, GridPlan plan, GridValidationResult validation, ushort[] resolvedNodeIds)
+            List<int> gridNodeIndices, GridValidationResult validation, ushort[] resolvedNodeIds)
         {
             NetSegment origSeg = nm.m_segments.m_buffer[existingSegId];
             if ((origSeg.m_flags & NetSegment.Flags.Created) == 0 || origSeg.Info == null)
@@ -149,77 +142,35 @@ namespace GridRoadBuilder.Game
                 throw new InvalidOperationException("接入目标无效");
             }
 
-            NetInfo origInfo = origSeg.Info;
-            Vector3 startPos = nm.m_nodes.m_buffer[origStart].m_position;
-            Vector3 endPos = nm.m_nodes.m_buffer[origEnd].m_position;
-            Vector3 segVec = endPos - startPos;
-            segVec.y = 0f;
-            float segLenSq = segVec.sqrMagnitude;
-            if (segLenSq < 1e-2f)
+            gridNodeIndices.Sort((a, b) => validation.SplitT[a].CompareTo(validation.SplitT[b]));
+            bool invert = (origSeg.m_flags & NetSegment.Flags.Invert) != 0;
+            ushort previous = origStart;
+            var direction = origSeg.m_startDirection;
+            foreach (int index in gridNodeIndices)
             {
-                throw new InvalidOperationException("接入目标无效");
-            }
-
-            List<SplitEntry> entries = new List<SplitEntry>();
-            for (int i = 0; i < gridNodeIndices.Count; i++)
-            {
-                int gIdx = gridNodeIndices[i];
-                Vec2 xz = validation.SnappedPositions != null && gIdx < validation.SnappedPositions.Length
-                    ? validation.SnappedPositions[gIdx]
-                    : plan.Nodes[gIdx].Position;
-                float y = validation.NodeHeights != null && gIdx < validation.NodeHeights.Length
-                    ? validation.NodeHeights[gIdx]
-                    : startPos.y;
-                Vector3 closest = origSeg.GetClosestPosition(new Vector3(xz.X, y, xz.Z));
-                Vector3 rel = closest - startPos;
-                rel.y = 0f;
-                float t = Vector3.Dot(rel, segVec) / segLenSq;
-                entries.Add(new SplitEntry
+                var xz = validation.SnappedPositions[index];
+                var point = new Vector3(xz.X, validation.NodeHeights[index], xz.Z);
+                if (Vector3.Distance(point, nm.m_nodes.m_buffer[previous].m_position) < 6f)
                 {
-                    GridNodeIndex = gIdx,
-                    T = t,
-                    Position = closest
-                });
-            }
-
-            entries.Sort((a, b) => a.T.CompareTo(b.T));
-
-            List<ushort> chainNodes = new List<ushort>();
-            chainNodes.Add(origStart);
-
-
-            for (int i = 0; i < entries.Count; i++)
-            {
-                SplitEntry e = entries[i];
-                if (Vector3.Distance(e.Position, startPos) < 6f)
-                {
-                    resolvedNodeIds[e.GridNodeIndex] = origStart;
+                    resolvedNodeIds[index] = previous;
                     continue;
                 }
-                if (Vector3.Distance(e.Position, endPos) < 6f)
+                if (Vector3.Distance(point, nm.m_nodes.m_buffer[origEnd].m_position) < 6f)
                 {
-                    resolvedNodeIds[e.GridNodeIndex] = origEnd;
+                    resolvedNodeIds[index] = origEnd;
                     continue;
                 }
 
-                ushort prevNode = chainNodes[chainNodes.Count - 1];
-                Vector3 prevPos = nm.m_nodes.m_buffer[prevNode].m_position;
-                if (Vector3.Distance(e.Position, prevPos) < 6f)
-                {
-                    resolvedNodeIds[e.GridNodeIndex] = prevNode;
-                    continue;
-                }
-
-                ushort junctionId = tx.Node(origInfo, e.Position, true);
-                resolvedNodeIds[e.GridNodeIndex] = junctionId;
-                chainNodes.Add(junctionId);
+                ushort junction = tx.Node(origSeg.Info, point, true);
+                resolvedNodeIds[index] = junction;
+                var tangent = validation.SplitDirections[index];
+                tx.Segment(origSeg.Info, previous, junction, true, direction, -tangent, invert);
+                previous = junction;
+                direction = tangent;
             }
-
-            if (chainNodes.Count == 1) return;
-            chainNodes.Add(origEnd);
+            if (previous == origStart) return;
+            tx.Segment(origSeg.Info, previous, origEnd, true, direction, origSeg.m_endDirection, invert);
             tx.Originals.Add(existingSegId, origSeg);
-            for (int i = 1; i < chainNodes.Count; i++)
-                tx.Segment(origInfo, chainNodes[i - 1], chainNodes[i], true);
         }
 
         public static void UndoLastAsync(UndoHistory history, Action<int> onCompleted)

@@ -5,7 +5,7 @@ namespace GridRoadBuilder.Core
     /// <summary>
     /// Stores created segment and node IDs from a single grid build for one-click undo.
     /// </summary>
-    public sealed class GridBuildRecord
+    public class GridBuildRecord
     {
         public readonly List<ushort> SegmentIds = new List<ushort>();
         public readonly List<ushort> NodeIds = new List<ushort>();
