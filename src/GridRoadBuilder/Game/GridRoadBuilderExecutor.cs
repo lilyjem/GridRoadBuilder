@@ -186,7 +186,7 @@ namespace GridRoadBuilder.Game
             }
             tx.Commit(selection.EstimatedCost, perimeter.m_class, selection.Pipes);
             var allocation = new ZoneAllocation();
-            int cells = zone == GridZoneMode.None || zm == null ? 0 :
+            int cells = zm == null || (zone == GridZoneMode.None && !plan.Segments.Exists(s=>s.LocalZone.HasValue)) ? 0 :
                 ApplyAutoZoning(nm, zm, grid, tiers, elevations, zone, plan, selection, tx.Record, zoneOutside, allocation);
             tx.Record.Capture(nm);
             int connections = tx.Junctions.Count + selection.SnappedNodeCount + selection.AutoConnectors.Count;
@@ -317,6 +317,7 @@ namespace GridRoadBuilder.Game
             GridPlan plan, GridValidationResult selection, RoadBuildRecord record, bool zoneOutside, ZoneAllocation allocation)
         {
             var targets = new Dictionary<ushort, RoadTier>();
+            var edited = new Dictionary<ushort, GridZoneMode>();
             var existing = new HashSet<ushort>();
             var outside = new HashSet<ushort>();
             foreach (var pair in selection.ReusedRoads)
@@ -337,7 +338,9 @@ namespace GridRoadBuilder.Game
                 {
                     if (id == 0) continue;
                     if (!targets.TryGetValue(id, out var tier) || tier < tiers[i]) targets[id] = tiers[i];
-                    if (zoneOutside && tiers[i] == RoadTier.Arterial) outside.Add(id);
+                    var edge = plan.Segments[selection.BuildSegments[i]];
+                    if (edge.LocalZone.HasValue) edited[id] = edge.LocalZone.Value;
+                    if (zoneOutside && edge.IsPerimeter) outside.Add(id);
                 }
             }
 
@@ -371,11 +374,12 @@ namespace GridRoadBuilder.Game
                         if (!expected.HasValue && !fallback.HasValue)
                             fallback = allocation.Next(plan.Mix, 1);
                         zone = expected ?? fallback.Value;
-                        if (zone == GridZoneMode.None)
-                        {
-                            allocation.Add(zone, 1);
-                            continue;
-                        }
+                    }
+                    if (edited.TryGetValue(id, out var localZone)) zone = localZone;
+                    if (zone == GridZoneMode.None)
+                    {
+                        allocation.Add(zone, 1);
+                        continue;
                     }
                     var value = ResolveTargetZone(zone);
                     if (!blocks[id].SetZone(x,z,value)) continue;

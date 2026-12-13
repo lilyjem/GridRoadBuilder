@@ -14,7 +14,7 @@ namespace GridRoadBuilder.Tool
     /// <summary>
     /// Interactive 3-point grid road placement tool with live overlay preview, collision check, V0.2 automation, and undo.
     /// </summary>
-    public sealed class GridRoadTool : ToolBase
+    public sealed partial class GridRoadTool : ToolBase
     {
         public static GridRoadTool Instance { get; private set; }
 
@@ -148,6 +148,7 @@ namespace GridRoadBuilder.Tool
             _enclosure = null;
             _previousGrid = null;
             _extension = null;
+            ClearEditor();
             _currentPlan = null;
             _currentValidation = null;
             _feedbackMessage = null;
@@ -171,6 +172,7 @@ namespace GridRoadBuilder.Tool
             _enclosure = null;
             _previousGrid = null;
             _extension = null;
+            ClearEditor();
             _currentPlan = null;
             _currentValidation = null;
             _cursorSnappedToRoad = false;
@@ -276,6 +278,7 @@ namespace GridRoadBuilder.Tool
 
         public void RotateQuarter()
         {
+            if (Editing) { RotateEdit(90); return; }
             if (_extension != null) return;
             if (_stateMachine.Stage != GridDrawStage.SelectingWidth) return;
             _turns = (_turns + 1) % 4;
@@ -291,6 +294,7 @@ namespace GridRoadBuilder.Tool
             _enclosure = null;
             _previousGrid = null;
             _extension = null;
+            ClearEditor();
             _currentPlan = null;
             _currentValidation = null;
             _cursorSnappedToRoad = false;
@@ -392,6 +396,12 @@ namespace GridRoadBuilder.Tool
                 return;
             }
             bool stale = RefreshChangedWorld();
+            if (Editing)
+            {
+                if (stale) NotifySettingsChanged();
+                ShowAt(hitXZ,"已锁定 · 编辑后按 Enter 确认");
+                return;
+            }
             float angleSnap = ResolveCursor(ref hitXZ, out string target);
             _cursorSnappedToRoad = target != null;
             if (ChoosingEdge)
@@ -495,6 +505,7 @@ namespace GridRoadBuilder.Tool
                 }
                 return;
             }
+            if (Editing && EditInput(e)) return;
             if (e.type == EventType.keyDown)
             {
                 if (e.keyCode == KeyCode.Escape)
@@ -582,7 +593,7 @@ namespace GridRoadBuilder.Tool
                 }
                 else if (outcome == PrimaryClickOutcome.CommitBuild)
                 {
-                    TryCommitBuild();
+                    LockOrBuild();
                 }
 
                 e.Use();
@@ -748,7 +759,7 @@ namespace GridRoadBuilder.Tool
                     }
                     else
                     {
-                        segColor = seg.IsPerimeter ? perimeterColor : seg.IsCollector ? new Color(.96f,.65f,1f,.9f) : interiorColor;
+                        segColor = seg.Tier == RoadTier.Arterial ? perimeterColor : seg.Tier == RoadTier.Collector ? new Color(.96f,.65f,1f,.9f) : interiorColor;
                     }
 
                     var actualRoad = _currentValidation?.SegmentRoads?[i];
@@ -896,6 +907,7 @@ namespace GridRoadBuilder.Tool
             _enclosure = null;
             _previousGrid = null;
             _extension = null;
+            ClearEditor();
             _currentPlan = null;
             _currentValidation = null;
             _feedbackMessage = "正在建造网格道路...";
@@ -1012,7 +1024,14 @@ namespace GridRoadBuilder.Tool
                 (_currentValidation == null || _currentValidation.AutoConnectRoads == connect)) return;
             _previewWidth = width;
             _previewFit = spec.Fit;
-            _currentPlan = _enclosure != null ? _enclosure.Fill(spec,AreaAngle)
+            if (Editing)
+            {
+                _editor.Plan.Mix = spec.Mix;
+                _editor.Plan.Traffic = spec.Traffic;
+                _editor.Plan.Reverse = spec.Reverse;
+                _editor.Plan.Pipes = spec.Pipes;
+            }
+            _currentPlan = Editing ? _editor.Plan : _enclosure != null ? _enclosure.Fill(spec,AreaAngle)
                 : AreaMode != 0 ? PolygonGrid.Calculate(spec,_draft.Points,AreaAngle)
                 : GridLayoutCalculator.Calculate(spec);
             _currentValidation = _currentPlan.IsValid

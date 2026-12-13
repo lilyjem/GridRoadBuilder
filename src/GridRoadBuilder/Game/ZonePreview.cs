@@ -37,7 +37,7 @@ namespace GridRoadBuilder.Game
         private readonly Vec2 _v;
         private readonly byte[] _cells;
         internal readonly List<Span> Spans = new List<Span>();
-        private byte[] _assigned;
+        private byte[] _assigned, _edited;
         internal string Distribution { get; private set; }
         internal GridZoneMode? At(Vec2 point)
         {
@@ -73,10 +73,10 @@ namespace GridRoadBuilder.Game
                 var edge = plan.Segments[i];
                 var info = result.SegmentRoads[i];
                 if (info == null) continue;
-                byte role = edge.IsPerimeter ? Arterial : edge.IsCollector ? Collector : Local;
+                byte role = (byte)edge.Tier;
                 if (!(info.m_netAI is RoadAI ai) || !ai.m_enableZoning) role = 0;
                 estimate.MarkRoad(result.SnappedPositions[edge.StartNodeIndex], result.SnappedPositions[edge.EndNodeIndex],
-                    info.m_halfWidth, role);
+                    info.m_halfWidth, role, edge.LocalZone);
             }
 
             var net = Singleton<NetManager>.instance;
@@ -128,7 +128,7 @@ namespace GridRoadBuilder.Game
         }
 
         // 按选区坐标系投影至 8 米地格，沿地面道路两侧最多各取四格。道路优先于地块。
-        private void MarkRoad(Vec2 start, Vec2 end, float halfWidth, byte role)
+        private void MarkRoad(Vec2 start, Vec2 end, float halfWidth, byte role, GridZoneMode? local = null)
         {
             Vec2 a = LocalPosition(start), b = LocalPosition(end);
             float length = Vec2.Distance(a,b);
@@ -148,6 +148,11 @@ namespace GridRoadBuilder.Game
                 float distance = Math.Abs(Vec2.Dot(d,axis.PerpendicularLeft));
                 if (distance >= reach - .001f) continue;
                 int key = z * _columns + x;
+                if (local.HasValue && role > 0)
+                {
+                    if (_edited == null) _edited = new byte[_cells.Length];
+                    _edited[key] = (byte)(1 + (int)local.Value);
+                }
                 _cells[key] = Math.Max(_cells[key], distance < halfWidth - .001f ? Road : role);
             }
         }
@@ -175,6 +180,7 @@ namespace GridRoadBuilder.Game
                 Available++;
                 var zone = mode == GridZoneMode.ByRoad ? ZoneMix.ByRoad((RoadTier)_cells[i]) :
                     GridAutomation.ResolveSegmentZone(mode, _cells[i] == Arterial);
+                if (_edited != null && _edited[i] != 0) zone = (GridZoneMode)(_edited[i] - 1);
                 if (mode == GridZoneMode.ByRoad) allocation.Add(zone, 1);
                 zones[i] = (byte)(1 + (int)zone);
             }
@@ -222,6 +228,9 @@ namespace GridRoadBuilder.Game
                 }
                 Distribution = allocation.Summary;
             }
+            if (_edited != null)
+                for (int i = 0; i < _assigned.Length; i++)
+                    if (_assigned[i] != 0 && _edited[i] != 0) _assigned[i] = _edited[i];
             zones = _assigned;
             // 相同用途的横向连续格合并为一次绘制。完整地块按行贪心放置，不重复占格。
             for (int z = 0; z < _rows; z++)

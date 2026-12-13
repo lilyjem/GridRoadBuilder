@@ -5,6 +5,7 @@ namespace GridRoadBuilder.Core
     public sealed class GridNode
     {
         public int Index;
+        internal GridNode Copy() => (GridNode)MemberwiseClone();
         public Vec2 Position;
         public bool IsIntersection;
         public int ColIndex;
@@ -20,7 +21,9 @@ namespace GridRoadBuilder.Core
         public bool UnsafeGap;
         public bool IsPerimeter;
         public bool IsCollector;
-        public RoadTier Tier => IsPerimeter ? RoadTier.Arterial : IsCollector ? RoadTier.Collector : RoadTier.Local;
+        internal GridZoneMode? LocalZone;
+        internal RoadTier? CustomTier;
+        public RoadTier Tier => CustomTier ?? (IsPerimeter ? RoadTier.Arterial : IsCollector ? RoadTier.Collector : RoadTier.Local);
         public int LineIndex;
         public bool IsHorizontal;
         public float LengthMeters;

@@ -180,6 +180,8 @@ namespace GridRoadBuilder.UI
                     _perimeterRoadDropDown.isEnabled = _interiorRoadDropDown.isEnabled = choices.Length > 0;
                 }
 
+                _advanced.text = ModSettings.AdvancedEdit.value ? "第三次点击锁定 · 开" : "第三次点击锁定 · 关";
+                _advanced.isEnabled = !_tool.Editing;
                 _pipeToggle.text = ModSettings.Pipes.value ? "自动铺设地下水管 · 开" : "自动铺设地下水管 · 关";
                 _continuous.text = ModSettings.Continuous.value ? "连续建造矩形网格 · 开" : "连续建造矩形网格 · 关";
                 _areaMode.selectedIndex = _tool?.AreaMode ?? 0;
@@ -330,6 +332,11 @@ namespace GridRoadBuilder.UI
                     break;
             }
 
+            _commitEdit.isEnabled = _cancelEdit.isEnabled = _tool.Editing;
+            _advanced.isEnabled = !_tool.Editing;
+            if (_tool.Editing) _stageLabel.text = "方案已锁定 · Enter 确认，右键取消";
+            else if (ModSettings.AdvancedEdit.value && stage == GridDrawStage.SelectingWidth && _tool.AreaMode == 0)
+                _stageLabel.text = "左键锁定方案，编辑后确认建造";
             if (_tool.ChoosingEdge)
             {
                 _stageLabel.text = "点击上一片网格的一条边，右键或 Esc 退出";
@@ -381,7 +388,7 @@ namespace GridRoadBuilder.UI
             title.text = "格网道路";
             title.tooltip = "Grid Road Builder v" + GridRoadBuilderMod.ModVersion;
             _pageSelector = CreateDropDown(101, 6, 138, 26);
-            _pageSelector.items = new[] { "基本绘制", "路网设置", "分区预览", "选区方式", "布局预设", "地下水管" };
+            _pageSelector.items = new[] { "基本绘制", "路网设置", "分区预览", "选区方式", "布局预设", "地下水管", "高级编辑" };
             _pageSelector.selectedIndex = 0;
             _pageSelector.eventSelectedIndexChanged += (c, index) => ShowPage(index);
             title.textScale = 0.92f;
@@ -602,6 +609,8 @@ namespace GridRoadBuilder.UI
             var pipeCost = CreateLabel("总建造费已含管线费用。道路和水管一起撤销。管线相连不代表已有水源、水压和排污能力。",14,284,340);
             pipeCost.wordWrap = true;
             pipeCost.height = 85;
+            BeginPage();
+            BuildEditorPage();
             _buildingPage = null;
             ShowPage(0);
 

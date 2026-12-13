@@ -707,7 +707,7 @@ namespace GridRoadBuilder.Game
                     continue;
                 }
 
-                NetInfo baseRoad = seg.IsPerimeter ? perimeterRoad : seg.IsCollector ? result.CollectorRoad : interiorRoad;
+                NetInfo baseRoad = seg.Tier == RoadTier.Arterial ? perimeterRoad : seg.Tier == RoadTier.Collector ? result.CollectorRoad : interiorRoad;
                 SegmentElevationMode elevMode = result.SegmentElevations[i];
                 bool canElevate = terrainAdaptation && RoadPrefabCatalog.SupportsElevationMode(baseRoad, elevMode);
 
