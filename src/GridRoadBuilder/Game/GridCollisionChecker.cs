@@ -145,6 +145,7 @@ namespace GridRoadBuilder.Game
             if (hit == SegmentCollisionFlags.None) return null;
             var reasons = new List<string>();
             if ((hit & SegmentCollisionFlags.OutOfArea) != 0) reasons.Add("未解锁区域");
+            if ((hit & SegmentCollisionFlags.OutsideSelection) != 0) reasons.Add("超出选区");
             if ((hit & SegmentCollisionFlags.MissingElevation) != 0) reasons.Add("不支持桥梁或高架");
             if ((hit & SegmentCollisionFlags.Water) != 0) reasons.Add("水域");
             if ((hit & SegmentCollisionFlags.TooSteep) != 0) reasons.Add("坡度过陡");
@@ -627,7 +628,7 @@ namespace GridRoadBuilder.Game
 
             result.SegmentRoads = new NetInfo[segCount];
             result.Directions = new int[segCount];
-            int outOfAreaCount = 0;
+            int outOfAreaCount = 0, outsideSelection = 0;
             int unsafeGapCount = 0;
             int unsupported = 0;
             int waterCount = 0;
@@ -646,6 +647,13 @@ namespace GridRoadBuilder.Game
 
                 // If auto-connect is ON and this planned segment lies directly along an existing road,
                 // reuse the existing road instead of flagging a RoadOverlap collision or rebuilding a duplicate.
+                if (plan.Boundary != null && !PolygonGrid.Covers(plan.Boundary,p0,p1))
+                {
+                    result.SegmentFlags[i] = SegmentCollisionFlags.OutsideSelection;
+                    outsideSelection++;
+                    result.ConflictCount++;
+                    continue;
+                }
                 if (seg.UnsafeGap)
                 {
                     result.SegmentFlags[i] = SegmentCollisionFlags.UnsafeGap;
@@ -804,6 +812,7 @@ namespace GridRoadBuilder.Game
             else
             {
                 List<string> reasons = new List<string>();
+                if (outsideSelection > 0) reasons.Add("吸附后超出选区 " + outsideSelection);
                 if (unsupported > 0) reasons.Add("道路无桥梁或高架预设:" + unsupported);
                 if (unsafeGapCount > 0) reasons.Add("缺口过短或端点未连通，无法安全补建:" + unsafeGapCount);
                 if (roadOverlapCount > 0) reasons.Add("道路重叠:" + roadOverlapCount);
@@ -814,6 +823,7 @@ namespace GridRoadBuilder.Game
                 result.SummaryText = "发现 " + result.ConflictCount + " 处碰撞 (" + string.Join(", ", reasons.ToArray()) + ")";
             }
 
+            if (plan.ShortSegments > 0) result.SummaryText = "已略过过短路段 " + plan.ShortSegments + " 段 · " + result.SummaryText;
             result.SummaryText = RoadTraffic.Describe(plan, result) + result.SummaryText;
             if (areaUnavailable) result.SummaryText = "无法确认可建造范围，请检查地图与区域模组。 " + result.SummaryText;
             result.SummaryText += GridConnectivity.Describe(plan, result.SegmentFlags, result.SegmentReuseExisting,

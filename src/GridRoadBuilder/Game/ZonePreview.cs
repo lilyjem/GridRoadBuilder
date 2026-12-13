@@ -155,6 +155,18 @@ namespace GridRoadBuilder.Game
             var zones = new byte[_cells.Length];
             for (int i = 0; i < _cells.Length; i++)
             {
+                if (_plan.Boundary != null)
+                {
+                    Vec2 p = Center(i % _columns, i / _columns);
+                    var u = _plan.AxisU * 4;
+                    var v = _v * 4;
+                    if (!_plan.Contains(p) || !_plan.Contains(p-u-v) || !_plan.Contains(p+u-v) ||
+                        !_plan.Contains(p+u+v) || !_plan.Contains(p-u+v))
+                    {
+                        TotalCells--;
+                        continue;
+                    }
+                }
                 if (_cells[i] == Road) RoadCells++;
                 if (_cells[i] < Local || _cells[i] > Arterial) continue;
                 Available++;

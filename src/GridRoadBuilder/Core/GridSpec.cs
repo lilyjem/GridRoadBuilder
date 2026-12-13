@@ -22,6 +22,7 @@ namespace GridRoadBuilder.Core
         public const float MinDragLengthMeters = 16f;
         public const float DefaultRoadHalfWidthMeters = 8f;
 
+        internal GridSpec Copy() => (GridSpec)MemberwiseClone();
         public Vec2 OriginA;
         public Vec2 LengthPointB;
         public Vec2 WidthPointC;

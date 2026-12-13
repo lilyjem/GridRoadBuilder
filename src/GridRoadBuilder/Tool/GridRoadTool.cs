@@ -19,6 +19,12 @@ namespace GridRoadBuilder.Tool
         public static GridRoadTool Instance { get; private set; }
 
         private readonly GridDrawStateMachine _stateMachine = new GridDrawStateMachine();
+        private readonly PolygonDraft _draft = new PolygonDraft();
+        internal int AreaMode { get; private set; }
+        internal int AreaAngle { get; private set; }
+        private GridDrawStage Stage => _draft.Closed ? GridDrawStage.SelectingWidth : _stateMachine.Stage;
+        internal string AreaHint => _draft.Closed ? "已闭合 · 左键或 Enter 建造，右键回退" :
+            "左键加点，点击首点或 Enter 闭合，右键回退";
         private readonly RoadPrefabCatalog _catalog = new RoadPrefabCatalog();
         private readonly GridCollisionChecker _collisionChecker = new GridCollisionChecker();
         private readonly UndoHistory _undoHistory = new UndoHistory(20);
@@ -133,6 +139,7 @@ namespace GridRoadBuilder.Tool
             _pickingPerimeter = null;
             _turns = 0;
             _stateMachine.Reset();
+            _draft.Clear();
             _currentPlan = null;
             _currentValidation = null;
             _feedbackMessage = null;
@@ -152,6 +159,7 @@ namespace GridRoadBuilder.Tool
             _pickingPerimeter = null;
             _turns = 0;
             _stateMachine.Reset();
+            _draft.Clear();
             _currentPlan = null;
             _currentValidation = null;
             _cursorSnappedToRoad = false;
@@ -195,6 +203,39 @@ namespace GridRoadBuilder.Tool
             ToolsModifierControl.SetTool<DefaultTool>();
         }
 
+        internal void SetAreaMode(int mode)
+        {
+            if (_isBuilding) return;
+            AreaMode = mode;
+            AreaAngle = 0;
+            ResetDrawing();
+            _feedbackMessage = null;
+            SyncPanelFromSettings();
+        }
+
+        internal void SetAreaAngle(int angle)
+        {
+            AreaAngle = (angle % 180 + 180) % 180;
+            SyncPanelFromSettings();
+        }
+
+        private void UpdateDraft()
+        {
+            _feedbackMessage = _draft.Error;
+            _feedbackIsError = _draft.Error != null;
+            RecomputePreview();
+            UpdatePanelStatus();
+        }
+
+        private void EditPolygon(Vec2 p, bool confirm)
+        {
+            if (_draft.Closed) { TryCommitBuild(); return; }
+            if (confirm || (_draft.Points.Count >= 3 && Vec2.Distance(_draft.Points[0],p) < 10))
+                _draft.Close();
+            else _draft.Add(p);
+            UpdateDraft();
+        }
+
         public void SetDimensions(int length, int width)
         {
             FixedLength = length;
@@ -214,6 +255,7 @@ namespace GridRoadBuilder.Tool
             _pickingPerimeter = null;
             _turns = 0;
             _stateMachine.Reset();
+            _draft.Clear();
             _currentPlan = null;
             _currentValidation = null;
             _cursorSnappedToRoad = false;
@@ -316,6 +358,14 @@ namespace GridRoadBuilder.Tool
             bool stale = RefreshChangedWorld();
             float angleSnap = ResolveCursor(ref hitXZ, out string target);
             _cursorSnappedToRoad = target != null;
+            if (AreaMode != 0)
+            {
+                _stateMachine.UpdateHover(hitXZ, 0);
+                if (_draft.Closed && stale) RecomputePreview();
+                ShowAt(hitXZ, _draft.Closed ? AreaHint : "已选 " + _draft.Points.Count + " 点 · " + AreaHint);
+                UpdatePanelStatus();
+                return;
+            }
             if (!_isBuilding && _stateMachine.Stage == GridDrawStage.SelectingWidth &&
                 !_stateMachine.HoverPoint.Equals(hitXZ)) _feedbackMessage = null;
             _stateMachine.UpdateHover(hitXZ, angleSnap);
@@ -406,7 +456,7 @@ namespace GridRoadBuilder.Tool
             {
                 if (e.keyCode == KeyCode.Escape)
                 {
-                    if (_stateMachine.Stage != GridDrawStage.Idle)
+                    if (_stateMachine.Stage != GridDrawStage.Idle || _draft.Points.Count != 0)
                     {
                         ResetDrawing();
                     }
@@ -418,6 +468,12 @@ namespace GridRoadBuilder.Tool
                     return;
                 }
 
+                if (AreaMode != 0 && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) && IsMouseOverWorld())
+                {
+                    EditPolygon(_stateMachine.HoverPoint, true);
+                    e.Use();
+                    return;
+                }
                 if (e.keyCode == KeyCode.Z && (e.control || e.command))
                 {
                     TriggerUndo();
@@ -445,6 +501,12 @@ namespace GridRoadBuilder.Tool
                 }
 
                 float angleSnap = ResolveCursor(ref hitXZ, out _);
+                if (AreaMode != 0)
+                {
+                    EditPolygon(hitXZ, false);
+                    e.Use();
+                    return;
+                }
                 PrimaryClickOutcome outcome = _stateMachine.HandlePrimaryClick(hitXZ, angleSnap, FixedWidth);
 
                 if (outcome == PrimaryClickOutcome.LockedA || outcome == PrimaryClickOutcome.LockedB)
@@ -463,6 +525,13 @@ namespace GridRoadBuilder.Tool
             }
             else if (e.button == 1)
             {
+                if (AreaMode != 0)
+                {
+                    _draft.Undo();
+                    UpdateDraft();
+                    e.Use();
+                    return;
+                }
                 if (_stateMachine.HandleSecondaryClick())
                 {
                     _turns = 0;
@@ -497,7 +566,19 @@ namespace GridRoadBuilder.Tool
             Color connectorColor = new Color(1f, 0.78f, 0.2f, 0.9f);
             Color errorColor = new Color(1f, 0.25f, 0.25f, 0.85f);
 
-            if (_stateMachine.Stage == GridDrawStage.Idle)
+            if (AreaMode != 0)
+            {
+                for (int i = 0; i < _draft.Points.Count; i++)
+                {
+                    var point = _draft.Points[i];
+                    var next = i + 1 < _draft.Points.Count ? _draft.Points[i+1] :
+                        _draft.Closed ? _draft.Points[0] : _stateMachine.HoverPoint;
+                    DrawLineXZ(overlay, tm, cameraInfo, point, next, 2f, accentColor);
+                    DrawCircleXZ(overlay, tm, cameraInfo, point, i == 0 ? 12 : 6, accentColor);
+                }
+                if (!_draft.Closed) return;
+            }
+            if (Stage == GridDrawStage.Idle)
             {
                 if (IsMouseOverWorld())
                 {
@@ -512,7 +593,7 @@ namespace GridRoadBuilder.Tool
                 return;
             }
 
-            DrawCircleXZ(overlay, tm, cameraInfo, _stateMachine.PointA, 10f, accentColor);
+            if (AreaMode == 0) DrawCircleXZ(overlay, tm, cameraInfo, _stateMachine.PointA, 10f, accentColor);
 
             if (_stateMachine.Stage == GridDrawStage.SelectingLength)
             {
@@ -533,7 +614,7 @@ namespace GridRoadBuilder.Tool
                 return;
             }
 
-            if (_stateMachine.Stage == GridDrawStage.SelectingWidth && _currentPlan != null && _currentPlan.IsValid)
+            if (Stage == GridDrawStage.SelectingWidth && _currentPlan != null && _currentPlan.IsValid)
             {
                 NetInfo perimRoad = _catalog.PerimeterRoad;
                 NetInfo interRoad = _catalog.InteriorRoad ?? perimRoad;
@@ -641,6 +722,7 @@ namespace GridRoadBuilder.Tool
                     }
                 }
 
+                if (AreaMode != 0) return;
                 DrawCircleXZ(overlay, tm, cameraInfo, _currentPlan.CornerA, 10f, accentColor);
                 DrawCircleXZ(overlay, tm, cameraInfo, _currentPlan.CornerB, 10f, accentColor);
                 DrawCircleXZ(overlay, tm, cameraInfo, _currentPlan.CornerC, 10f, accentColor);
@@ -717,6 +799,7 @@ namespace GridRoadBuilder.Tool
             _pickingPerimeter = null;
             _turns = 0;
             _stateMachine.Reset();
+            _draft.Clear();
             _currentPlan = null;
             _currentValidation = null;
             _feedbackMessage = "正在建造网格道路...";
@@ -812,7 +895,7 @@ namespace GridRoadBuilder.Tool
 
         private void RecomputePreview(bool reuse = false)
         {
-            if (_stateMachine.Stage != GridDrawStage.SelectingWidth)
+            if (Stage != GridDrawStage.SelectingWidth)
             {
                 _currentPlan = null;
                 _currentValidation = null;
@@ -828,7 +911,8 @@ namespace GridRoadBuilder.Tool
                 (_currentValidation == null || _currentValidation.AutoConnectRoads == connect)) return;
             _previewWidth = width;
             _previewFit = spec.Fit;
-            _currentPlan = GridLayoutCalculator.Calculate(spec);
+            _currentPlan = AreaMode != 0 ? PolygonGrid.Calculate(spec,_draft.Points,AreaAngle)
+                : GridLayoutCalculator.Calculate(spec);
             _currentValidation = _currentPlan.IsValid
                 ? _collisionChecker.Validate(
                     _currentPlan,
@@ -852,7 +936,7 @@ namespace GridRoadBuilder.Tool
             if (GridSettingsPanel.Instance != null)
             {
                 GridSettingsPanel.Instance.UpdateLiveStatus(
-                    _stateMachine.Stage,
+                    Stage,
                     _currentPlan,
                     _currentValidation,
                     _feedbackMessage,

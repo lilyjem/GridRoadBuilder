@@ -51,7 +51,8 @@ namespace GridRoadBuilder.UI
         private UIButton _autoSpacingButton;
         private UILabel _zoneStats, _mixStatus, _distribution;
         private readonly UITextField[] _percent = new UITextField[5];
-        private UIDropDown _zoneChoice;
+        private UIDropDown _zoneChoice, _areaMode;
+        private UITextField _areaAngle;
         private UIButton _showZones;
         private UIDropDown _traffic;
         private UIButton _reverse;
@@ -178,6 +179,8 @@ namespace GridRoadBuilder.UI
                     _perimeterRoadDropDown.isEnabled = _interiorRoadDropDown.isEnabled = choices.Length > 0;
                 }
 
+                _areaMode.selectedIndex = _tool?.AreaMode ?? 0;
+                _areaAngle.text = (_tool?.AreaAngle ?? 0).ToString();
                 _traffic.selectedIndex = Mathf.Clamp(ModSettings.Traffic.value, 0, 2);
                 _reverse.text = ModSettings.Reverse.value ? "方向已反转" : "反转方向";
                 _fit.selectedIndex = Mathf.Clamp(ModSettings.Fit.value, 0, 2);
@@ -311,6 +314,11 @@ namespace GridRoadBuilder.UI
                     break;
             }
 
+            if (_tool.AreaMode != 0)
+            {
+                _stageLabel.text = _tool.AreaHint;
+                if (stage == GridDrawStage.Idle) _metricsLabel.text = "选区内生成支路及次干道，Esc 可取消选区";
+            }
             _validationLabel.tooltip = !string.IsNullOrEmpty(feedbackMessage) ? feedbackMessage : validation?.SummaryText ?? "";
             if (!string.IsNullOrEmpty(feedbackMessage))
             {
@@ -352,7 +360,7 @@ namespace GridRoadBuilder.UI
             title.text = "格网道路";
             title.tooltip = "Grid Road Builder v" + GridRoadBuilderMod.ModVersion;
             _pageSelector = CreateDropDown(101, 6, 138, 26);
-            _pageSelector.items = new[] { "基本绘制", "路网设置", "分区预览" };
+            _pageSelector.items = new[] { "基本绘制", "路网设置", "分区预览", "选区方式" };
             _pageSelector.selectedIndex = 0;
             _pageSelector.eventSelectedIndexChanged += (c, index) => ShowPage(index);
             title.textScale = 0.92f;
@@ -553,6 +561,8 @@ namespace GridRoadBuilder.UI
             BuildNetworkPage();
             BeginPage();
             BuildZonePage(zoneLabels);
+            BeginPage();
+            BuildAreaPage();
             _buildingPage = null;
             ShowPage(0);
 
@@ -609,6 +619,33 @@ namespace GridRoadBuilder.UI
             menu.items = options;
             menu.eventSelectedIndexChanged += (c, i) => { if (i >= 0) SetFit(setting, canDisable ? i : i + 1); };
             return menu;
+        }
+
+        private void BuildAreaPage()
+        {
+            CreateLabel("绘制方式", 14, 51, 84);
+            _areaMode = CreateDropDown(98, 46, 256, 27);
+            _areaMode.items = new[] { "三点矩形", "多边形" };
+            _areaMode.eventSelectedIndexChanged += (c,i) =>
+            {
+                if (!_suppressDropdownEvents && i >= 0) _tool.SetAreaMode(i);
+            };
+            CreateLabel("网格角度", 14, 84, 84);
+            _areaAngle = NumberField(98, 79);
+            _areaAngle.tooltip = "多边形网格相对地图横轴的角度，0 至 179 度";
+            _areaAngle.eventTextSubmitted += (c,v) =>
+            {
+                if (int.TryParse(v,out int value)) _tool.SetAreaAngle(value);
+                else _areaAngle.text = _tool.AreaAngle.ToString();
+            };
+            CreateSmallButton("−15°",178,79,82,27).eventClick += (c,p) => _tool.SetAreaAngle(_tool.AreaAngle-15);
+            CreateSmallButton("+15°",266,79,88,27).eventClick += (c,p) => _tool.SetAreaAngle(_tool.AreaAngle+15);
+            var instructions = CreateLabel("多边形可沿河岸或现有道路逐点勾选。点击首点或按 Enter 闭合并预览，调整角度和间距后再左键建造。右键回退，Esc 取消。",14,122,340);
+            instructions.wordWrap = true;
+            instructions.height = 92;
+            var limit = CreateLabel("多边形以边界限定道路中心线与分区，不另建外围道路。固定长宽仅用于矩形。",14,214,340);
+            limit.wordWrap = true;
+            limit.height = 68;
         }
 
         private void SetZoneMode(int index)

@@ -64,6 +64,8 @@ namespace GridRoadBuilder.Core
         public int HorizontalRoads, VerticalRoads;
 
         public float RotationDegrees;
+        public Vec2[] Boundary;
+        public int ShortSegments;
         public Vec2 CornerA;
         public Vec2 CornerB;
         public Vec2 CornerC;
@@ -74,6 +76,7 @@ namespace GridRoadBuilder.Core
 
         public bool Contains(Vec2 point)
         {
+            if (Boundary != null) return PolygonGrid.Contains(Boundary,point);
             Vec2 offset = point - CornerA;
             float u = Vec2.Dot(offset, AxisU);
             float v = Vec2.Dot(offset, AxisV) * WidthSign;

@@ -283,7 +283,7 @@ namespace GridRoadBuilder.Core
             return idx;
         }
 
-        private static void EmitSubdividedSegment(
+        internal static void EmitSubdividedSegment(
             GridPlan plan,
             int startNodeIndex,
             int endNodeIndex,
