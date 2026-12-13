@@ -656,6 +656,7 @@ namespace GridRoadBuilder.Tool
                     ModSettings.TerrainAdaptation.value,
                     ModSettings.AutoConnectRoads.value)
                 : null;
+            if (_currentValidation != null) _currentPlan = _currentValidation.EffectivePlan;
         }
 
         private void UpdatePanelStatus()

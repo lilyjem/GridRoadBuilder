@@ -16,6 +16,8 @@ namespace GridRoadBuilder.Core
         public int Index;
         public int StartNodeIndex;
         public int EndNodeIndex;
+        internal GridSegment Copy() => (GridSegment)MemberwiseClone();
+        public bool UnsafeGap;
         public bool IsPerimeter;
         public bool IsHorizontal;
         public float LengthMeters;
@@ -26,8 +28,16 @@ namespace GridRoadBuilder.Core
     /// </summary>
     public sealed class GridPlan
     {
-        public readonly List<GridNode> Nodes = new List<GridNode>();
-        public readonly List<GridSegment> Segments = new List<GridSegment>();
+        public List<GridNode> Nodes { get; private set; } = new List<GridNode>();
+        public List<GridSegment> Segments { get; private set; } = new List<GridSegment>();
+
+        internal GridPlan CopyLayout()
+        {
+            var result = (GridPlan)MemberwiseClone();
+            result.Nodes = new List<GridNode>(Nodes);
+            result.Segments = new List<GridSegment>();
+            return result;
+        }
 
         public Vec2 AxisU;
         public Vec2 AxisV;

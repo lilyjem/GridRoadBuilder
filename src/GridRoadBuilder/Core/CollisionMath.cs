@@ -11,7 +11,8 @@ namespace GridRoadBuilder.Core
         Water = 2,
         TooSteep = 4,
         RoadOverlap = 8,
-        BuildingOverlap = 16
+        BuildingOverlap = 16,
+        UnsafeGap = 32
     }
 
     public struct RoadAttachment

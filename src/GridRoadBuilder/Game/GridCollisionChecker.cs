@@ -20,6 +20,7 @@ namespace GridRoadBuilder.Game
         internal float[] SplitT;
         internal Vector3[] SplitDirections;
         public readonly List<ConnectorLink> AutoConnectors = new List<ConnectorLink>();
+        internal GridPlan SourcePlan, EffectivePlan;
         public bool TerrainAdaptation;
         public bool AutoConnectRoads;
         public bool[] NeedNode;
@@ -183,7 +184,7 @@ namespace GridRoadBuilder.Game
                         var next = curve.Position(t);
                         var piece = new ExistingRoadSegment
                         {
-                            SegmentId = s, StartT = (float)(j - 1) / samples, EndT = t,
+                            SegmentId = s, StartId = startId, EndId = endId, StartT = (float)(j - 1) / samples, EndT = t,
                             StartPos = RoadCurve.XZ(previous), EndPos = RoadCurve.XZ(next),
                             StartHeight = previous.y, EndHeight = next.y, HalfWidth = seg.Info.m_halfWidth
                         };
@@ -325,6 +326,11 @@ namespace GridRoadBuilder.Game
             if (perimeterRoad == null) perimeterRoad = interiorRoad;
 
             TerrainManager tm = Singleton<TerrainManager>.instance;
+            result.SourcePlan = plan;
+            if (autoConnectRoads && _existingRoadSegments.Count > 0)
+                plan = RoadCoverage.Subdivide(plan, _existingRoadSegments,
+                    p => tm == null ? 0 : tm.SampleRawHeightSmooth(new Vector3(p.X,0,p.Z)));
+            result.EffectivePlan = plan;
             int nodeCount = plan.Nodes.Count;
             int segCount = plan.Segments.Count;
 
@@ -394,6 +400,7 @@ namespace GridRoadBuilder.Game
             HashSet<ushort> usedExistingNodes = new HashSet<ushort>();
             if (autoConnectRoads && (_existingRoadNodes.Count > 0 || _existingRoadSegments.Count > 0))
             {
+                var unconnectedHeights = (float[])result.NodeHeights.Clone();
                 // 1) Snap coincident grid nodes to existing road nodes, or project onto mid-segment split junctions
                 for (int i = 0; i < nodeCount; i++)
                 {
@@ -406,7 +413,7 @@ namespace GridRoadBuilder.Game
                     if (matchIdx >= 0)
                     {
                         ExistingRoadNode existing = _existingRoadNodes[matchIdx];
-                        if (usedExistingNodes.Add(existing.NodeId))
+                        if (Math.Abs(existing.Height - result.NodeHeights[i]) <= 4f && usedExistingNodes.Add(existing.NodeId))
                         {
                             result.SnappedNodeIds[i] = existing.NodeId;
                             result.SnappedPositions[i] = existing.Position;
@@ -433,6 +440,7 @@ namespace GridRoadBuilder.Game
                         t = curve.Project(pos, piece.StartT, piece.EndT);
                         if (t <= 0.001f || t >= 0.999f) continue;
                         var point = curve.Position(t);
+                        if (Math.Abs(point.y - result.NodeHeights[i]) > 4f) continue;
                         result.SplitTargetSegmentIds[i] = piece.SegmentId;
                         result.SplitT[i] = t;
                         result.SplitDirections[i] = curve.Heading(t);
@@ -442,6 +450,23 @@ namespace GridRoadBuilder.Game
                     }
                 }
 
+                // 端点各自吸附时，不能把一条平行支路整体搬到旁边的道路上。
+                foreach (var segment in plan.Segments)
+                {
+                    int a = segment.StartNodeIndex, b = segment.EndNodeIndex;
+                    var da = result.SnappedPositions[a] - plan.Nodes[a].Position;
+                    var db = result.SnappedPositions[b] - plan.Nodes[b].Position;
+                    var axis = (plan.Nodes[b].Position - plan.Nodes[a].Position).Normalized;
+                    if (Math.Abs(Vec2.Cross(da, axis)) <= 1.5f || (da - db).LengthSq > 2.25f) continue;
+                    if (!GridAutomation.IsSegmentCoveredByExistingRoad(result.SnappedPositions[a],
+                        result.SnappedPositions[b], _existingRoadSegments, 1.5f)) continue;
+                    foreach (int n in new[] { a, b })
+                    {
+                        result.SnappedNodeIds[n] = result.SplitTargetSegmentIds[n] = 0;
+                        result.SnappedPositions[n] = plan.Nodes[n].Position;
+                        result.NodeHeights[n] = unconnectedHeights[n];
+                    }
+                }
                 MergeNearbySplits(result);
 
                 // 2) For perimeter intersection nodes not snapped or split, look for nearby existing road nodes to connect
@@ -472,7 +497,7 @@ namespace GridRoadBuilder.Game
                     }
 
                     ExistingRoadNode existing = _existingRoadNodes[matchIdx];
-                    if (usedExistingNodes.Contains(existing.NodeId))
+                    if (usedExistingNodes.Contains(existing.NodeId) || Math.Abs(existing.Height - result.NodeHeights[i]) > 4f)
                     {
                         continue;
                     }
@@ -520,6 +545,7 @@ namespace GridRoadBuilder.Game
             result.SegmentReuseExisting = new bool[segCount];
 
             int outOfAreaCount = 0;
+            int unsafeGapCount = 0;
             int waterCount = 0;
             int steepCount = 0;
             int roadOverlapCount = 0;
@@ -534,8 +560,15 @@ namespace GridRoadBuilder.Game
 
                 // If auto-connect is ON and this planned segment lies directly along an existing road,
                 // reuse the existing road instead of flagging a RoadOverlap collision or rebuilding a duplicate.
-                if (autoConnectRoads &&
-                    GridAutomation.IsSegmentCoveredByExistingRoad(p0, p1, _existingRoadSegments, 3.5f))
+                if (seg.UnsafeGap)
+                {
+                    result.SegmentFlags[i] = SegmentCollisionFlags.UnsafeGap;
+                    unsafeGapCount++;
+                    result.ConflictCount++;
+                    continue;
+                }
+                if (autoConnectRoads && RoadCoverage.Full(RoadCoverage.Measure(p0, p1, _existingRoadSegments, 1.5f,
+                    result.NodeHeights[seg.StartNodeIndex], result.NodeHeights[seg.EndNodeIndex]), Vec2.Distance(p0, p1)))
                 {
                     result.SegmentReuseExisting[i] = true;
                     result.SegmentFlags[i] = SegmentCollisionFlags.None;
@@ -670,6 +703,7 @@ namespace GridRoadBuilder.Game
             else
             {
                 List<string> reasons = new List<string>();
+                if (unsafeGapCount > 0) reasons.Add("缺口过短或端点未连通，无法安全补建:" + unsafeGapCount);
                 if (roadOverlapCount > 0) reasons.Add("道路重叠:" + roadOverlapCount);
                 if (buildingOverlapCount > 0) reasons.Add("建筑冲突:" + buildingOverlapCount);
                 if (waterCount > 0) reasons.Add("水域:" + waterCount);

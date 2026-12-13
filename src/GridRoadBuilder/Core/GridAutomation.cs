@@ -41,6 +41,7 @@ namespace GridRoadBuilder.Core
     public struct ExistingRoadSegment
     {
         public ushort SegmentId;
+        public ushort StartId, EndId;
         public float StartT, EndT;
         public Vec2 StartPos;
         public Vec2 EndPos;
@@ -314,59 +315,8 @@ namespace GridRoadBuilder.Core
             IList<ExistingRoadSegment> existingSegments,
             float toleranceMeters = 3.5f)
         {
-            if (existingSegments == null || existingSegments.Count == 0)
-            {
-                return false;
-            }
-
-            Vec2 delta = p1 - p0;
-            float len = delta.Length;
-            if (len <= 1e-3f)
-            {
-                return false;
-            }
-
-            Vec2 dir = delta / len;
-            Vec2 mid = Vec2.Lerp(p0, p1, 0.5f);
-            Vec2 q1 = Vec2.Lerp(p0, p1, 0.25f);
-            Vec2 q3 = Vec2.Lerp(p0, p1, 0.75f);
-
-            return IsPointOnParallelRoad(q1, dir, existingSegments, toleranceMeters) &&
-                   IsPointOnParallelRoad(mid, dir, existingSegments, toleranceMeters) &&
-                   IsPointOnParallelRoad(q3, dir, existingSegments, toleranceMeters);
-        }
-
-        private static bool IsPointOnParallelRoad(
-            Vec2 point,
-            Vec2 plannedDir,
-            IList<ExistingRoadSegment> existingSegments,
-            float toleranceMeters)
-        {
-            for (int i = 0; i < existingSegments.Count; i++)
-            {
-                ExistingRoadSegment seg = existingSegments[i];
-                Vec2 ab = seg.EndPos - seg.StartPos;
-                float segLen = ab.Length;
-                if (segLen <= 1e-3f)
-                {
-                    continue;
-                }
-
-                // Require roughly parallel alignment (~<= 30 degrees) so perpendicular crossings are not treated as reused
-                float align = Math.Abs(Vec2.Dot(plannedDir, ab / segLen));
-                if (align < 0.85f)
-                {
-                    continue;
-                }
-
-                float limit = seg.HalfWidth + toleranceMeters;
-                if (CollisionMath.PointToSegmentDistanceSq(point, seg.StartPos, seg.EndPos) <= limit * limit)
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return RoadCoverage.Full(RoadCoverage.Measure(p0, p1, existingSegments, toleranceMeters),
+                Vec2.Distance(p0, p1));
         }
 
         public const int ZoneModeCount = (int)GridZoneMode.MixedOuterComLowInnerInd + 1;

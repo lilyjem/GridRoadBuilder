@@ -54,13 +54,13 @@ namespace GridRoadBuilder.Game
                     if (validation == null) throw new InvalidOperationException("缺少建造预览");
                     var checker = new GridCollisionChecker();
                     checker.RefreshSnapshot();
-                    var current = checker.Validate(plan, perimeterRoad, interiorRoad,
+                    var current = checker.Validate(validation.SourcePlan, perimeterRoad, interiorRoad,
                         validation.TerrainAdaptation, validation.AutoConnectRoads);
                     if (!validation.SameSelection(current)) throw new InvalidOperationException("现场已变化，请重新预览");
                     if (!skipConflictingSegments && current.HasConflicts) throw new InvalidOperationException(current.SummaryText);
                     if (current.BuildSegments.Count == 0) throw new InvalidOperationException("没有可新建的路段");
                     tx.CheckCapacity(current);
-                    Build(tx, plan, current, perimeterRoad, interiorRoad, zoneMode);
+                    Build(tx, current.EffectivePlan, current, perimeterRoad, interiorRoad, zoneMode);
                     tx.Commit(current.EstimatedCost, perimeterRoad.m_class);
                     history?.Push(tx.Record);
                     message = "已建造: " + tx.Record.Summary;
