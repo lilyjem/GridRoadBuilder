@@ -50,6 +50,25 @@ namespace GridRoadBuilder.Game
             return true;
         }
 
+        internal string FirstOneWay => _roads.FirstOrDefault(r => RoadTraffic.LaneDirection(r) != 0)?.name;
+
+        internal string Apply(LayoutPreset preset)
+        {
+            var missing = new List<string>();
+            ApplyChoice(preset.Arterial, PerimeterRoad, SelectPerimeterIndex, missing);
+            ApplyChoice(preset.Collector, CollectorRoad, SelectCollectorIndex, missing);
+            ApplyChoice(preset.Local, InteriorRoad, SelectInteriorIndex, missing);
+            return string.Join("。", missing.ToArray());
+        }
+
+        private void ApplyChoice(string name, NetInfo current, Action<int> choose, List<string> missing)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            int index = FindByNameOrDefault(name,-1);
+            if (index >= 0) choose(index);
+            else missing.Add("缺少 " + name + "，沿用 " + GetDisplayName(current));
+        }
+
         public int Count
         {
             get { return _roads.Count; }

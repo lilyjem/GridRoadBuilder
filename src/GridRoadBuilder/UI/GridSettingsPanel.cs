@@ -11,7 +11,7 @@ namespace GridRoadBuilder.UI
     /// <summary>
     /// In-game floating configuration and status panel for Grid Road Builder V0.2.
     /// </summary>
-    public sealed class GridSettingsPanel : UIPanel
+    public sealed partial class GridSettingsPanel : UIPanel
     {
         public static GridSettingsPanel Instance { get; private set; }
 
@@ -365,7 +365,7 @@ namespace GridRoadBuilder.UI
             title.text = "格网道路";
             title.tooltip = "Grid Road Builder v" + GridRoadBuilderMod.ModVersion;
             _pageSelector = CreateDropDown(101, 6, 138, 26);
-            _pageSelector.items = new[] { "基本绘制", "路网设置", "分区预览", "选区方式" };
+            _pageSelector.items = new[] { "基本绘制", "路网设置", "分区预览", "选区方式", "布局预设" };
             _pageSelector.selectedIndex = 0;
             _pageSelector.eventSelectedIndexChanged += (c, index) => ShowPage(index);
             title.textScale = 0.92f;
@@ -493,8 +493,8 @@ namespace GridRoadBuilder.UI
 
             y += rowStep;
             CreateLabel("总长/宽 米", 14, y+4, 85);
-            var length = NumberField(98, y);
-            var breadth = NumberField(178, y);
+            var length = _lengthField = NumberField(98, y);
+            var breadth = _widthField = NumberField(178, y);
             length.text = _tool.FixedLength.ToString();
             breadth.text = _tool.FixedWidth.ToString();
             length.eventTextSubmitted += (c,v) => CommitSpan(length, true);
@@ -568,6 +568,8 @@ namespace GridRoadBuilder.UI
             BuildZonePage(zoneLabels);
             BeginPage();
             BuildAreaPage();
+            BeginPage();
+            BuildPresetPage();
             _buildingPage = null;
             ShowPage(0);
 

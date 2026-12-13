@@ -83,6 +83,55 @@ namespace GridRoadBuilder
         public static readonly SavedInt CollectorEveryRow = new SavedInt("GridRoadBuilder_CollectorRow", SettingsFileName, 0, true);
         public static readonly SavedInt CollectorEveryColumn = new SavedInt("GridRoadBuilder_CollectorCol", SettingsFileName, 0, true);
         public static readonly SavedInt LocalAccessEvery = new SavedInt("GridRoadBuilder_LocalAccess", SettingsFileName, 1, true);
+        internal static readonly SavedString Presets = new SavedString("GridRoadBuilder_Presets", SettingsFileName, "", true);
+
+        internal static LayoutPreset Capture(string name, Game.RoadPrefabCatalog catalog, int length, int width)
+        {
+            return new LayoutPreset
+            {
+                Name = name, Arterial = catalog.PerimeterRoad?.name, Collector = catalog.CollectorRoad?.name,
+                Local = catalog.InteriorRoad?.name, X = SpacingXCells.value, Z = SpacingZCells.value,
+                Rows = CollectorEveryRow.value, Columns = CollectorEveryColumn.value, Access = LocalAccessEvery.value,
+                Length = length, Width = width, BlocksX = BlocksX.value, BlocksZ = BlocksZ.value,
+                Optimal = AutoOptimalSpacing.value, Swap = SwapAxes.value, Reverse = Reverse.value, Edges = Edges,
+                Outside = ZoneOutsidePerimeter.value, Terrain = TerrainAdaptation.value, Connect = AutoConnectRoads.value,
+                StopOnCollision = BlockOnCollision.value, MaxSlope = MaximumSlope.value, TargetSlope = TargetSlope.value,
+                Clearance = Clearance.value, Snap = SnapRadius.value, SnapAngle = SnapDegrees.value, Connector = ConnectorLength.value,
+                Traffic = (TrafficPattern)Traffic.value, Fit = (GridFit)Fit.value, Zone = (GridZoneMode)AutoZoneMode.value,
+                Percent = System.Array.ConvertAll(ZonePercent, item => item.value)
+            };
+        }
+
+        internal static void Apply(LayoutPreset preset)
+        {
+            preset.Validate();
+            SpacingXCells.value = preset.X;
+            SpacingZCells.value = preset.Z;
+            CollectorEveryRow.value = preset.Rows;
+            CollectorEveryColumn.value = preset.Columns;
+            LocalAccessEvery.value = preset.Access;
+            BlocksX.value = preset.BlocksX;
+            BlocksZ.value = preset.BlocksZ;
+            AutoOptimalSpacing.value = preset.Optimal;
+            SwapAxes.value = preset.Swap;
+            Reverse.value = preset.Reverse;
+            Edges = preset.Edges;
+            ZoneOutsidePerimeter.value = preset.Outside;
+            TerrainAdaptation.value = preset.Terrain;
+            AutoConnectRoads.value = preset.Connect;
+            BlockOnCollision.value = preset.StopOnCollision;
+            MaximumSlope.value = preset.MaxSlope;
+            TargetSlope.value = preset.TargetSlope;
+            Clearance.value = preset.Clearance;
+            SnapRadius.value = preset.Snap;
+            SnapDegrees.value = preset.SnapAngle;
+            ConnectorLength.value = preset.Connector;
+            Traffic.value = (int)preset.Traffic;
+            Fit.value = (int)preset.Fit;
+            AutoZoneMode.value = (int)preset.Zone;
+            for (int i = 0; i < ZonePercent.Length; i++) ZonePercent[i].value = preset.Percent[i];
+        }
+
         public static readonly SavedString Favorites = new SavedString("GridRoadBuilder_Favorites", SettingsFileName, "", true);
         public static readonly SavedString PerimeterRoadName = new SavedString(
             "GridRoadBuilder_PerimeterRoadName",

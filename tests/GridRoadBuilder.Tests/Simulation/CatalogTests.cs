@@ -1,4 +1,5 @@
 using GridRoadBuilder.Game;
+using GridRoadBuilder.Core;
 using Xunit;
 
 namespace GridRoadBuilder.Tests.Simulation
@@ -49,6 +50,16 @@ namespace GridRoadBuilder.Tests.Simulation
             basic.m_hasForwardVehicleLanes=basic.m_hasBackwardVehicleLanes=false;
             catalog.Refresh();
             Assert.Contains("单行",Assert.Single(catalog.GetDisplayNames()));
+        }
+
+        [Fact]
+        public void MissingPresetRoadRetainsCurrentChoiceAndReportsReplacement()
+        {
+            var msg=catalog.Apply(new LayoutPreset { Arterial="Missing", Collector=wide.name, Local=basic.name });
+            Assert.Same(basic,catalog.PerimeterRoad);
+            Assert.Same(wide,catalog.CollectorRoad);
+            Assert.Contains("Missing",msg);
+            Assert.Contains("Basic Road",msg);
         }
 
         [Fact]
