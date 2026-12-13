@@ -123,7 +123,7 @@ namespace GridRoadBuilder.Core
                 Boundary = new List<Vec2>(points).ToArray(), AxisU = u, AxisV = v, WidthSign = 1,
                 RotationDegrees = degrees, LengthMeters = length, WidthMeters = width, Columns = xs.Count, Rows = zs.Count,
                 CornerA = origin, CornerB = origin+u*length, CornerC = origin+u*length+v*width, CornerD = origin+v*width,
-                Traffic = spec.Traffic, Reverse = spec.Reverse, Mix = spec.Mix
+                Pipes = spec.Pipes, Traffic = spec.Traffic, Reverse = spec.Reverse, Mix = spec.Mix
             };
             var ids = new Dictionary<Vec2,int>();
             EmitLines(plan,spec,true,xs,zs,ids);

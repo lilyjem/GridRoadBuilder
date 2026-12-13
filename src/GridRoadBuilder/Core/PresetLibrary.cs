@@ -16,6 +16,7 @@ namespace GridRoadBuilder.Core
         public int MaxSlope = 25, TargetSlope = 18, Clearance = 8;
         public int Snap = 14, Connector = 36, SnapAngle = 15;
         public GridEdges Edges = GridEdges.All;
+        public bool Pipes;
         public TrafficPattern Traffic;
         public GridFit Fit;
         public GridZoneMode Zone = GridZoneMode.ResidentialLow;

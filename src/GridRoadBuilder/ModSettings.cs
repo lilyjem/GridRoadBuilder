@@ -89,7 +89,7 @@ namespace GridRoadBuilder
         {
             return new LayoutPreset
             {
-                Name = name, Arterial = catalog.PerimeterRoad?.name, Collector = catalog.CollectorRoad?.name,
+                Name = name, Pipes = Pipes.value, Arterial = catalog.PerimeterRoad?.name, Collector = catalog.CollectorRoad?.name,
                 Local = catalog.InteriorRoad?.name, X = SpacingXCells.value, Z = SpacingZCells.value,
                 Rows = CollectorEveryRow.value, Columns = CollectorEveryColumn.value, Access = LocalAccessEvery.value,
                 Length = length, Width = width, BlocksX = BlocksX.value, BlocksZ = BlocksZ.value,
@@ -105,6 +105,7 @@ namespace GridRoadBuilder
         internal static void Apply(LayoutPreset preset)
         {
             preset.Validate();
+            Pipes.value = preset.Pipes;
             SpacingXCells.value = preset.X;
             SpacingZCells.value = preset.Z;
             CollectorEveryRow.value = preset.Rows;
@@ -176,6 +177,7 @@ namespace GridRoadBuilder
         public static ZoneMix Mix => new ZoneMix(ZonePercent[0].value, ZonePercent[1].value, ZonePercent[2].value,
             ZonePercent[3].value, ZonePercent[4].value);
 
+        public static readonly SavedBool Pipes = new SavedBool("GridRoadBuilder_Pipes", SettingsFileName, false, true);
         public static readonly SavedBool Continuous = new SavedBool("GridRoadBuilder_Continuous", SettingsFileName, false, true);
         public static readonly SavedBool ShowZones = new SavedBool("GridRoadBuilder_ShowZones", SettingsFileName, true, true);
         public static readonly SavedInt AutoZoneMode = new SavedInt(

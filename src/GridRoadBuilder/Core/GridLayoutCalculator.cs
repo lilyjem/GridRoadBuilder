@@ -90,7 +90,7 @@ namespace GridRoadBuilder.Core
                 Transposed = spec.Transposed, SharedEdge = spec.SharedOffsets != null,
                 Edges = spec.IncludePerimeter ? spec.Edges : GridEdges.None,
                 Mix = spec.Mix,
-                Traffic = spec.Traffic, Reverse = spec.Reverse,
+                Pipes = spec.Pipes, Traffic = spec.Traffic, Reverse = spec.Reverse,
                 AxisU = axisU,
                 AxisV = axisV,
                 LengthMeters = length,

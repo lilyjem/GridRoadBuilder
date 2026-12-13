@@ -77,12 +77,19 @@ namespace GridRoadBuilder.Game
             }
         }
 
-        internal void Commit(int cost, ItemClass roadClass)
+        internal void Commit(int total, ItemClass roadClass, WaterPlan pipes)
         {
+            int cost = total - (pipes?.Cost ?? 0);
             if (cost > 0)
             {
                 Record.TotalCost = _economy.FetchResource(EconomyManager.Resource.Construction, cost, roadClass);
                 if (Record.TotalCost != cost) throw new InvalidOperationException("扣款不足");
+            }
+            if (pipes != null && pipes.Cost > 0)
+            {
+                Record.PipeCost = _economy.FetchResource(EconomyManager.Resource.Construction, pipes.Cost, pipes.Info.m_class);
+                Record.TotalCost += Record.PipeCost;
+                if (Record.PipeCost != pipes.Cost) throw new InvalidOperationException("水管扣款不足");
             }
             foreach (var original in Originals) _net.ReleaseSegment(original.Key, true);
         }
@@ -112,8 +119,7 @@ namespace GridRoadBuilder.Game
                         Attempt(() => _net.ReleaseNode(id), errors);
                 }
             if (Record.TotalCost > 0)
-                Attempt(() => _economy.AddResource(EconomyManager.Resource.RefundAmount, Record.TotalCost,
-                    ItemClass.Service.Road, ItemClass.SubService.None, ItemClass.Level.Level1), errors);
+                Attempt(() => Record.Refund(_economy), errors);
             if (errors.Count != 0) throw new InvalidOperationException(string.Join("，", errors.ToArray()));
         }
 

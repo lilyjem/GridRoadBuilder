@@ -73,18 +73,20 @@ namespace GridRoadBuilder.Game
                         var current = checker.Validate(validation.SourcePlan, perimeterRoad, interiorRoad,
                             validation.TerrainAdaptation, validation.AutoConnectRoads, validation.NodeRadius, validation.ConnectorLength,
                             validation.MaximumSlope, validation.TargetSlope, validation.Clearance, validation.CollectorRoad);
+                        if (current.Pipes?.Error != null) throw new InvalidOperationException(current.Pipes.Error);
+                        if (current.CapacityExceeded) throw new InvalidOperationException("路网容量或预算超限");
                         if (current.BoundaryError != null || validation.BoundaryError != null)
                             throw new InvalidOperationException(current.BoundaryError ?? validation.BoundaryError);
                         if (!validation.SameSelection(current)) throw new InvalidOperationException("现场已变化，请重新预览");
                         if (!skipConflictingSegments && current.HasConflicts) throw new InvalidOperationException(current.SummaryText);
-                        if (current.BuildSegments.Count == 0 && (zoneMode == GridZoneMode.None || current.ReusedRoads.Count == 0))
+                        if (current.BuildSegments.Count == 0 && (current.Pipes?.Links.Count ?? 0) == 0 && (zoneMode == GridZoneMode.None || current.ReusedRoads.Count == 0))
                             throw new InvalidOperationException("没有可新建的路段");
                         if (zoneMode == GridZoneMode.Proportional && !current.EffectivePlan.Mix.Valid)
                             throw new InvalidOperationException("分区比例合计必须为 100%");
                         if (zoneMode == GridZoneMode.Proportional || zoneMode == GridZoneMode.ByRoad)
                             current.Zoning = ZonePreview.Estimate(current, zoneMode);
                         tx.CheckCapacity(current);
-                        total = current.BuildSegments.Count + current.AutoConnectors.Count;
+                        total = current.BuildSegments.Count + current.AutoConnectors.Count + (current.Pipes?.Links.Count ?? 0);
                         steps = Build(tx, current.EffectivePlan, current, perimeterRoad, zoneMode, zoneOutside);
                     }
                     else if (sim.m_currentBuildIndex != buildIndex)
@@ -143,7 +145,7 @@ namespace GridRoadBuilder.Game
                 SplitExistingSegmentForNodes(tx, nm, split.Key, split.Value, selection, resolved);
 
             const int batchSize = 32;
-            int total = selection.BuildSegments.Count + selection.AutoConnectors.Count;
+            int total = selection.BuildSegments.Count + selection.AutoConnectors.Count + (selection.Pipes?.Links.Count ?? 0);
             var grid = new List<ushort>();
             foreach (int i in selection.BuildSegments)
             {
@@ -168,16 +170,41 @@ namespace GridRoadBuilder.Game
                 if (completed % batchSize == 0 && completed < total) yield return completed;
             }
 
-            tx.Commit(selection.EstimatedCost, perimeter.m_class);
+            int roadCount = tx.Record.SegmentIds.Count;
+            if (selection.Pipes != null)
+            {
+                var nodes = new Dictionary<Vec2,ushort>();
+                foreach (var pipe in selection.Pipes.Links)
+                {
+                    ushort from = pipe.Existing;
+                    if (from == 0) from = PipeNode(tx, selection.Pipes.Info, pipe.Start, nodes);
+                    ushort to = PipeNode(tx, selection.Pipes.Info, pipe.End, nodes);
+                    tx.Segment(selection.Pipes.Info,from,to);
+                    int completed = tx.Record.SegmentIds.Count;
+                    if (completed % batchSize == 0 && completed < total) yield return completed;
+                }
+            }
+            tx.Commit(selection.EstimatedCost, perimeter.m_class, selection.Pipes);
             var allocation = new ZoneAllocation();
             int cells = zone == GridZoneMode.None || zm == null ? 0 :
                 ApplyAutoZoning(nm, zm, grid, tiers, elevations, zone, plan, selection, tx.Record, zoneOutside, allocation);
             tx.Record.Capture(nm);
             int connections = tx.Junctions.Count + selection.SnappedNodeCount + selection.AutoConnectors.Count;
             tx.Record.Summary = string.Format("{0}×{1} 网格，{2} 段新路，₡{3:N0}，连路 {4}，实际分区 {5} 格",
-                plan.Columns, plan.Rows, tx.Record.SegmentIds.Count, selection.EstimatedCost / 100, connections, cells);
+                plan.Columns, plan.Rows, roadCount, selection.EstimatedCost / 100, connections, cells);
+            if (selection.Pipes != null) tx.Record.Summary += "\n" + selection.Pipes.Status;
             if (zone == GridZoneMode.Proportional || zone == GridZoneMode.ByRoad)
                 tx.Record.Summary += "\n实际 " + allocation.Summary;
+        }
+
+        private static ushort PipeNode(RoadTransaction tx, NetInfo info, Vector3 p, Dictionary<Vec2,ushort> nodes)
+        {
+            Vec2 key = RoadCurve.XZ(p);
+            if (nodes.TryGetValue(key,out ushort id)) return id;
+            id = tx.Node(info,p);
+            Singleton<NetManager>.instance.m_nodes.m_buffer[id].m_flags |= NetNode.Flags.Underground;
+            nodes.Add(key,id);
+            return id;
         }
 
         private static void SplitExistingSegmentForNodes(RoadTransaction tx, NetManager nm, ushort existingSegId,

@@ -46,11 +46,12 @@ public class PrefabCollection<T>
 }
 public class ItemClass
 {
-    public enum Service { Road }
+    public enum Service { Road, Water }
     public enum SubService { None }
     public enum Level { Level1 }
     public enum Zone { None=15, Unzoned=0, ResidentialLow=2, ResidentialHigh, CommercialLow, CommercialHigh, Industrial, Office }
     public Service m_service;
+    public Level m_level;
 }
 public class NetInfo
 {
@@ -74,6 +75,7 @@ public class RoadAI
     }
     public int GetConstructionCost(Vector3 a, Vector3 b, float start, float end) => (int)Math.Round(Vector3.Distance(a,b)*CostPerMeter);
 }
+public class WaterPipeAI : RoadAI { }
 public class SimulationManager
 {
     public uint m_currentBuildIndex = 1;
@@ -134,11 +136,11 @@ public class EconomyManager
 {
     public enum Resource { Construction, RefundAmount }
     public int RefundLimit=int.MaxValue;
-    public int Balance = 100000, ChargeLimit = int.MaxValue;
+    public int Balance = 100000, ChargeLimit = int.MaxValue, WaterLimit = int.MaxValue;
     public int PeekResource(Resource r,int amount) => Math.Min(Balance,amount);
     public int FetchResource(Resource r,int amount,ItemClass ic)
     {
-        int charged = Math.Min(PeekResource(r,amount),ChargeLimit);
+        int charged = Math.Min(PeekResource(r,amount),ic.m_service == ItemClass.Service.Water ? WaterLimit : ChargeLimit);
         Balance -= charged;
         return charged;
     }

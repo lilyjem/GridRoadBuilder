@@ -30,6 +30,7 @@ namespace GridRoadBuilder.Core
         public Vec2 WidthPointC;
         public GridFit Fit;
         public ZoneMix Mix = ZoneMix.Default;
+        public bool Pipes;
         public TrafficPattern Traffic;
         public bool Reverse;
         public bool AutoSpacing;

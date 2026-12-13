@@ -53,7 +53,8 @@ namespace GridRoadBuilder.UI
         private readonly UITextField[] _percent = new UITextField[5];
         private UIDropDown _zoneChoice, _areaMode;
         private UITextField _areaAngle;
-        private UIButton _showZones, _continuous;
+        private UIButton _showZones, _continuous, _pipeToggle;
+        private UILabel _pipeStatus;
         private UIDropDown _traffic;
         private UIButton _reverse;
         private UIButton _perimeterButton;
@@ -179,6 +180,7 @@ namespace GridRoadBuilder.UI
                     _perimeterRoadDropDown.isEnabled = _interiorRoadDropDown.isEnabled = choices.Length > 0;
                 }
 
+                _pipeToggle.text = ModSettings.Pipes.value ? "自动铺设地下水管 · 开" : "自动铺设地下水管 · 关";
                 _continuous.text = ModSettings.Continuous.value ? "连续建造矩形网格 · 开" : "连续建造矩形网格 · 关";
                 _areaMode.selectedIndex = _tool?.AreaMode ?? 0;
                 _areaAngle.text = (_tool?.AreaAngle ?? 0).ToString("0.##");
@@ -254,6 +256,7 @@ namespace GridRoadBuilder.UI
                 return;
             }
 
+            _pipeStatus.text = validation?.Pipes?.Status ?? (ModSettings.Pipes.value ? "绘制道路后估算水管费用及覆盖" : "未启用铺管");
             _distribution.text = validation?.Zoning?.Distribution ?? "";
             _zoneStats.text = validation?.Zoning?.Description ??
                 (ModSettings.ShowZones.value ? "绘制选区后显示预计分区统计" : "分区预览已关闭");
@@ -287,7 +290,12 @@ namespace GridRoadBuilder.UI
                             plan.VerticalRoads, plan.HorizontalRoads);
                         if (validation.HasConflicts)
                             _stageLabel.text = "按住空格冻结预览，悬停冲突路段查看原因";
-                        if (validation.BoundaryError != null)
+                        if (validation.Pipes?.Error != null)
+                        {
+                            _costLabel.text = validation.Pipes.Error;
+                            _costLabel.textColor = new Color32(255, 100, 100, 255);
+                        }
+                        else if (validation.BoundaryError != null)
                         {
                             _costLabel.text = "边界或接入口无效 · 不施工";
                             _costLabel.textColor = new Color32(255, 100, 100, 255);
@@ -308,6 +316,8 @@ namespace GridRoadBuilder.UI
                                 validation.CanAfford ? "" : "资金不足 ", validation.EstimatedCost / 100m,
                                 validation.BuildSegments.Count + validation.AutoConnectors.Count,
                                 validation.ReusedSegmentCount, validation.ConflictCount, validation.MaintenanceText);
+                            if (validation.Pipes != null)
+                                _costLabel.text += string.Format(" · 含水管 ₡{0:N2}", validation.Pipes.Cost / 100m);
                             _costLabel.textColor = validation.CanAfford
                                 ? new Color32(255, 220, 110, 255) : new Color32(255, 100, 100, 255);
                         }
@@ -371,7 +381,7 @@ namespace GridRoadBuilder.UI
             title.text = "格网道路";
             title.tooltip = "Grid Road Builder v" + GridRoadBuilderMod.ModVersion;
             _pageSelector = CreateDropDown(101, 6, 138, 26);
-            _pageSelector.items = new[] { "基本绘制", "路网设置", "分区预览", "选区方式", "布局预设" };
+            _pageSelector.items = new[] { "基本绘制", "路网设置", "分区预览", "选区方式", "布局预设", "地下水管" };
             _pageSelector.selectedIndex = 0;
             _pageSelector.eventSelectedIndexChanged += (c, index) => ShowPage(index);
             title.textScale = 0.92f;
@@ -576,6 +586,22 @@ namespace GridRoadBuilder.UI
             BuildAreaPage();
             BeginPage();
             BuildPresetPage();
+            BeginPage();
+            _pipeToggle = CreateSmallButton("",14,46,340,28);
+            _pipeToggle.eventClick += (c,p) =>
+            {
+                ModSettings.Pipes.value = !ModSettings.Pipes.value;
+                _tool.SyncPanelFromSettings();
+            };
+            _pipeStatus = CreateLabel("",14,91,340);
+            _pipeStatus.height = 65;
+            _pipeStatus.wordWrap = true;
+            var pipeHelp = CreateLabel("蓝线为计划新铺的地下水管，红点为未覆盖的采样位置。按 90 米半径估算覆盖，每隔最多 32 米采样。优先接入附近可用的同类管网节点。",14,167,340);
+            pipeHelp.wordWrap = true;
+            pipeHelp.height = 105;
+            var pipeCost = CreateLabel("总建造费已含管线费用。道路和水管一起撤销。管线相连不代表已有水源、水压和排污能力。",14,284,340);
+            pipeCost.wordWrap = true;
+            pipeCost.height = 85;
             _buildingPage = null;
             ShowPage(0);
 

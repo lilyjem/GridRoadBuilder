@@ -43,6 +43,7 @@ namespace GridRoadBuilder.Core
         }
 
         public ZoneMix Mix = ZoneMix.Default;
+        public bool Pipes;
         public TrafficPattern Traffic;
         public bool Reverse;
         public Vec2 AxisU;

@@ -86,7 +86,8 @@ namespace GridRoadBuilder.Game
 
         internal bool SameSelection(GridValidationResult other)
         {
-            return EstimatedCost == other.EstimatedCost && SegmentRoads.SequenceEqual(other.SegmentRoads) &&
+            return (Pipes == null ? other.Pipes == null : Pipes.Same(other.Pipes)) &&
+                EstimatedCost == other.EstimatedCost && SegmentRoads.SequenceEqual(other.SegmentRoads) &&
                 Directions.SequenceEqual(other.Directions) &&
                 SegmentFlags.SequenceEqual(other.SegmentFlags) && SegmentReuseExisting.SequenceEqual(other.SegmentReuseExisting) &&
                 SegmentElevations.SequenceEqual(other.SegmentElevations) && NodeHeights.SequenceEqual(other.NodeHeights) &&
@@ -102,6 +103,7 @@ namespace GridRoadBuilder.Game
         public int SnappedNodeCount;
         public int SplitJunctionCount;
         public int ReusedSegmentCount;
+        internal WaterPlan Pipes;
         public int EstimatedCost;
         private long _maintenance;
         private bool _maintenanceUnavailable;
@@ -196,6 +198,7 @@ namespace GridRoadBuilder.Game
             return sample;
         }
 
+        private WaterNetwork _water;
         private RoadEnclosure _lastFace;
         internal RoadEnclosure EnclosureAt(Vec2 point)
         {
@@ -212,6 +215,7 @@ namespace GridRoadBuilder.Game
         public void RefreshSnapshot()
         {
             _terrain.Clear();
+            _water = null;
             _lastFace = null;
             _curves.Clear();
             _spatialIndex.Clear();
@@ -781,6 +785,14 @@ namespace GridRoadBuilder.Game
             result.RequiredNodes += result.SplitJunctionCount;
             result.RequiredSegments = result.BuildSegments.Count + result.AutoConnectors.Count +
                                       result.SplitJunctionCount + result.Splits.Count;
+            if (plan.Pipes)
+            {
+                if (_water == null) _water = new WaterNetwork();
+                result.Pipes = WaterPlan.Calculate(result,_water);
+                result.RequiredNodes += result.Pipes.NewNodes;
+                result.RequiredSegments += result.Pipes.Links.Count;
+                totalCost += result.Pipes.Cost;
+            }
             result.CapacityExceeded = !result.HasCapacity(Singleton<NetManager>.instance);
             // 只有能实际连接的支路才参与预览和计费。
             for (int i = 0; i < result.AutoConnectors.Count; i++)
@@ -801,6 +813,7 @@ namespace GridRoadBuilder.Game
                 totalCost += EstimateSegmentCost(connRoad, from, to, hA - rawA, 0f);
             }
 
+            if (totalCost > int.MaxValue) result.CapacityExceeded = true;
             result.EstimatedCost = totalCost > int.MaxValue ? int.MaxValue : (int)Math.Max(0L, totalCost);
 
             EconomyManager em = Singleton<EconomyManager>.instance;
@@ -939,7 +952,7 @@ namespace GridRoadBuilder.Game
         }
 
         // 让游戏及已安装的区域模组判定整段路面，避免假定地图地块数量或原点。
-        private static bool OutsideArea(GameAreaManager areas, Vec2 a, Vec2 b, float halfWidth, ref bool unavailable)
+        internal static bool OutsideArea(GameAreaManager areas, Vec2 a, Vec2 b, float halfWidth, ref bool unavailable)
         {
             if (unavailable) return true;
             var side = (b - a).Normalized.PerpendicularLeft * halfWidth;

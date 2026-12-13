@@ -131,7 +131,8 @@ namespace GridRoadBuilder.Game
         private readonly Dictionary<ushort, SegmentSnapshot> _created = new Dictionary<ushort, SegmentSnapshot>();
         private readonly Dictionary<ushort, NetNode> _nodes = new Dictionary<ushort, NetNode>();
         private readonly Dictionary<ushort, ushort> _restored = new Dictionary<ushort, ushort>();
-        private int _refunded;
+        internal int PipeCost;
+        private int _refunded, _pipeRefunded;
         private readonly HashSet<ushort> _removedNodes = new HashSet<ushort>();
 
         internal void Capture(NetManager net)
@@ -230,12 +231,20 @@ namespace GridRoadBuilder.Game
                 if (!_removedNodes.Contains(id)) throw new InvalidOperationException("节点未移除");
             }
             foreach (var pair in _restored) history.Remap(pair.Key, pair.Value, Originals[pair.Key].Road.m_buildIndex);
-            if (TotalCost > _refunded)
-            {
-                _refunded += economy.AddResource(EconomyManager.Resource.RefundAmount, TotalCost - _refunded,
+            Refund(economy);
+        }
+
+        internal void Refund(EconomyManager economy)
+        {
+            int roads = TotalCost - PipeCost;
+            if (roads > _refunded)
+                _refunded += economy.AddResource(EconomyManager.Resource.RefundAmount, roads - _refunded,
                     ItemClass.Service.Road, ItemClass.SubService.None, ItemClass.Level.Level1);
-                if (_refunded < TotalCost) throw new InvalidOperationException("退款尚未完成，请再次撤销以退回余额");
-            }
+            if (PipeCost > _pipeRefunded)
+                _pipeRefunded += economy.AddResource(EconomyManager.Resource.RefundAmount, PipeCost - _pipeRefunded,
+                    ItemClass.Service.Water, ItemClass.SubService.None, ItemClass.Level.Level1);
+            if (_refunded + _pipeRefunded < TotalCost)
+                throw new InvalidOperationException("退款尚未完成，请再次撤销以退回余额");
         }
     }
 }

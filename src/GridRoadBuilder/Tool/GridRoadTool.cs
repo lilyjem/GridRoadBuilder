@@ -776,6 +776,15 @@ namespace GridRoadBuilder.Tool
                     }
                 }
 
+                var pipes = _currentValidation?.Pipes;
+                if (pipes != null)
+                {
+                    foreach (var pipe in pipes.Links)
+                        DrawLineXZ(overlay, tm, cameraInfo, RoadCurve.XZ(pipe.Start), RoadCurve.XZ(pipe.End),
+                            4f, new Color(.04f,.36f,1f,.92f));
+                    foreach (var gap in pipes.Gaps)
+                        DrawCircleXZ(overlay, tm, cameraInfo, gap, 6f, errorColor);
+                }
                 bool far = cameraInfo.m_height > 600f;
                 for (int i = 0; !far && i < _currentPlan.Nodes.Count; i++)
                 {
@@ -842,9 +851,9 @@ namespace GridRoadBuilder.Tool
                 UpdatePanelStatus();
                 return;
             }
-            if (_currentValidation?.BoundaryError != null)
+            if (_currentValidation?.BoundaryError != null || _currentValidation?.Pipes?.Error != null)
             {
-                _feedbackMessage = _currentValidation.BoundaryError;
+                _feedbackMessage = _currentValidation.BoundaryError ?? _currentValidation.Pipes.Error;
                 _feedbackIsError = true;
                 UpdatePanelStatus();
                 return;
@@ -953,6 +962,7 @@ namespace GridRoadBuilder.Tool
                 WidthPointC = _stateMachine.HoverPoint,
                 SpacingXCells = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value),
                 SpacingZCells = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value),
+                Pipes = ModSettings.Pipes.value,
                 Mix = ModSettings.Mix,
                 Edges = ModSettings.Edges,
                 Traffic = (TrafficPattern)Mathf.Clamp(ModSettings.Traffic.value, 0, 2),
