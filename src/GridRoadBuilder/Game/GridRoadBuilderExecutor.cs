@@ -170,103 +170,36 @@ namespace GridRoadBuilder.Game
             }
             if (previous == origStart) return;
             tx.Segment(origSeg.Info, previous, origEnd, true, direction, origSeg.m_endDirection, invert);
-            tx.Originals.Add(existingSegId, origSeg);
+            tx.Originals.Add(existingSegId, new SegmentSnapshot(origSeg));
         }
 
-        public static void UndoLastAsync(UndoHistory history, Action<int> onCompleted)
+        public static void UndoLastAsync(UndoHistory history, Action<int> onCompleted, Action<string> error = null)
         {
-            if (history == null)
+            var sim = Singleton<SimulationManager>.instance;
+            if (sim == null || history == null || !history.BeginUndo())
             {
-                if (onCompleted != null)
-                {
-                    onCompleted(0);
-                }
+                onCompleted?.Invoke(0);
                 return;
             }
-
-            GridBuildRecord record;
-            if (!history.TryPop(out record) || record == null)
-            {
-                if (onCompleted != null)
-                {
-                    onCompleted(0);
-                }
-                return;
-            }
-
-            SimulationManager sim = Singleton<SimulationManager>.instance;
-            if (sim == null)
-            {
-                if (onCompleted != null)
-                {
-                    onCompleted(0);
-                }
-                return;
-            }
-
             sim.AddAction(() =>
             {
-                int releasedCount = 0;
+                int count = 0;
+                string reason = null;
                 try
                 {
-                    NetManager nm = Singleton<NetManager>.instance;
-                    if (nm != null)
-                    {
-                        for (int i = record.SegmentIds.Count - 1; i >= 0; i--)
-                        {
-                            ushort segId = record.SegmentIds[i];
-                            if (segId != 0 && (nm.m_segments.m_buffer[segId].m_flags & NetSegment.Flags.Created) != 0)
-                            {
-                                try
-                                {
-                                    nm.ReleaseSegment(segId, false);
-                                    releasedCount++;
-                                }
-                                catch (Exception ex)
-                                {
-                                    Debug.LogWarning("[GridRoadBuilder] Failed to release segment " + segId + ": " + ex.Message);
-                                }
-                            }
-                        }
-
-                        for (int i = record.NodeIds.Count - 1; i >= 0; i--)
-                        {
-                            ushort nodeId = record.NodeIds[i];
-                            if (nodeId != 0 && (nm.m_nodes.m_buffer[nodeId].m_flags & NetNode.Flags.Created) != 0)
-                            {
-                                try
-                                {
-                                    nm.ReleaseNode(nodeId);
-                                    releasedCount++;
-                                }
-                                catch (Exception ex)
-                                {
-                                    Debug.LogWarning("[GridRoadBuilder] Failed to release node " + nodeId + ": " + ex.Message);
-                                }
-                            }
-                        }
-                    }
-
-                    EconomyManager em = Singleton<EconomyManager>.instance;
-                    if (em != null && releasedCount > 0 && record.TotalCost > 0)
-                    {
-                        em.AddResource(
-                            EconomyManager.Resource.RefundAmount,
-                            record.TotalCost,
-                            ItemClass.Service.Road,
-                            ItemClass.SubService.None,
-                            ItemClass.Level.Level1);
-                    }
+                    var record = history.Peek() as RoadBuildRecord;
+                    if (record == null) throw new InvalidOperationException("找不到原始建造记录");
+                    record.Undo(history, sim);
+                    count = record.SegmentIds.Count + record.NodeIds.Count;
                 }
                 catch (Exception ex)
                 {
-                    Debug.LogException(ex);
+                    reason = ex.Message;
+                    Debug.LogWarning("[GridRoadBuilder] 撤销未完成 " + reason);
                 }
-
-                if (onCompleted != null)
-                {
-                    onCompleted(releasedCount);
-                }
+                finally { history.FinishUndo(count > 0); }
+                if (reason != null) error?.Invoke(reason);
+                onCompleted?.Invoke(count);
             });
         }
 

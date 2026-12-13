@@ -7,13 +7,6 @@ using UnityEngine;
 namespace GridRoadBuilder.Game
 {
     // 一个模拟线程操作内暂存新增对象。替换段全部建立后才移除原路。
-    internal sealed class RoadBuildRecord : GridBuildRecord
-    {
-        internal readonly List<ushort> Junctions = new List<ushort>();
-        internal readonly List<ushort> Replacements = new List<ushort>();
-        internal readonly Dictionary<ushort, NetSegment> Originals = new Dictionary<ushort, NetSegment>();
-    }
-
     internal sealed class RoadTransaction
     {
         private readonly SimulationManager _sim = Singleton<SimulationManager>.instance;
@@ -22,7 +15,7 @@ namespace GridRoadBuilder.Game
         internal readonly RoadBuildRecord Record = new RoadBuildRecord();
         internal List<ushort> Junctions => Record.Junctions;
         internal List<ushort> Replacements => Record.Replacements;
-        internal Dictionary<ushort, NetSegment> Originals => Record.Originals;
+        internal Dictionary<ushort, SegmentSnapshot> Originals => Record.Originals;
 
         internal void CheckCapacity(GridValidationResult selection)
         {
@@ -84,6 +77,7 @@ namespace GridRoadBuilder.Game
                 Record.TotalCost = _economy.FetchResource(EconomyManager.Resource.Construction, cost, roadClass);
                 if (Record.TotalCost != cost) throw new InvalidOperationException("扣款不足");
             }
+            Record.Capture(_net);
             foreach (var original in Originals) _net.ReleaseSegment(original.Key, true);
         }
 
@@ -99,15 +93,8 @@ namespace GridRoadBuilder.Game
                 }
             foreach (var entry in Originals)
             {
-                var seg = entry.Value;
                 if ((_net.m_segments.m_buffer[entry.Key].m_flags & NetSegment.Flags.Created) != 0) continue;
-                Attempt(() =>
-                {
-                    if (!_net.CreateSegment(out ushort id, ref _sim.m_randomizer, seg.Info, seg.m_startNode, seg.m_endNode,
-                        seg.m_startDirection, seg.m_endDirection, seg.m_buildIndex, seg.m_modifiedIndex,
-                        (seg.m_flags & NetSegment.Flags.Invert) != 0))
-                        throw new InvalidOperationException("无法恢复原路");
-                }, errors);
+                Attempt(() => entry.Value.Restore(_net, _sim), errors);
             }
             foreach (var ids in new[] { Record.NodeIds, Junctions })
                 foreach (ushort id in ids)

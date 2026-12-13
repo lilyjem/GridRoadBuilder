@@ -223,23 +223,26 @@ namespace GridRoadBuilder.Tool
                 return;
             }
 
+            _isBuilding = true;
+            string failure = null;
             GridRoadBuilderExecutor.UndoLastAsync(_undoHistory, released =>
             {
                 EnqueueMainThread(() =>
                 {
+                    _isBuilding = false;
                     _collisionChecker.RefreshSnapshot();
                     RecomputePreview();
                     _feedbackMessage = released > 0
                         ? "已撤销上次建造 (" + released + " 项，已退款)"
-                        : "无可撤销项目";
-                    _feedbackIsError = false;
+                        : "撤销未完成，" + (failure ?? "无可撤销项目");
+                    _feedbackIsError = released == 0;
                     if (GridSettingsPanel.Instance != null)
                     {
                         GridSettingsPanel.Instance.RefreshControls();
                     }
                     UpdatePanelStatus();
                 });
-            });
+            }, reason => failure = reason);
         }
 
         protected override void OnToolUpdate()

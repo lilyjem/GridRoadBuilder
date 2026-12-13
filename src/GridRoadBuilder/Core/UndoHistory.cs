@@ -10,6 +10,7 @@ namespace GridRoadBuilder.Core
         public readonly List<ushort> SegmentIds = new List<ushort>();
         public readonly List<ushort> NodeIds = new List<ushort>();
         public int TotalCost;
+        internal virtual void Remap(ushort oldId, ushort newId, uint buildIndex) { }
         public string Summary = string.Empty;
     }
 
@@ -24,6 +25,26 @@ namespace GridRoadBuilder.Core
         public UndoHistory(int maxEntries = 20)
         {
             _maxEntries = maxEntries > 0 ? maxEntries : 20;
+        }
+
+        private bool _undoPending;
+
+        internal bool BeginUndo()
+        {
+            if (_undoPending || Count == 0) return false;
+            _undoPending = true;
+            return true;
+        }
+
+        internal void FinishUndo(bool success)
+        {
+            if (success) TryPop(out _);
+            _undoPending = false;
+        }
+
+        internal void Remap(ushort oldId, ushort newId, uint buildIndex)
+        {
+            foreach (var record in _records) record.Remap(oldId, newId, buildIndex);
         }
 
         public int Count

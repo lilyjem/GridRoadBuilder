@@ -68,7 +68,9 @@ public class SimulationManager
     public uint m_currentBuildIndex = 1;
     public int m_randomizer;
     public Action BeforeAction;
-    public void AddAction(Action action) { BeforeAction?.Invoke(); action(); }
+    public Action Pending;
+    public bool Delay;
+    public void AddAction(Action action) { BeforeAction?.Invoke(); if(Delay) Pending+=action; else action(); }
 }
 public class TerrainManager
 {
@@ -105,6 +107,7 @@ public class GameAreaManager
 public class EconomyManager
 {
     public enum Resource { Construction, RefundAmount }
+    public int RefundLimit=int.MaxValue;
     public int Balance = 100000, ChargeLimit = int.MaxValue;
     public int PeekResource(Resource r,int amount) => Math.Min(Balance,amount);
     public int FetchResource(Resource r,int amount,ItemClass ic)
@@ -114,15 +117,15 @@ public class EconomyManager
         return charged;
     }
     public int AddResource(Resource r,int amount,ItemClass.Service s,ItemClass.SubService sub,ItemClass.Level l)
-    { Balance+=amount; return amount; }
+    { int credit=Math.Min(RefundLimit,amount); Balance+=credit; return credit; }
 }
 public struct ZoneBlock
 {
     public const uint COLUMN_COUNT = 4, FLAG_CREATED=1;
     public uint m_flags;
     public int RowCount;
-    public ItemClass.Zone[,] Cells;
-    public bool SetZone(int x,int z,ItemClass.Zone zone) { Cells[x,z]=zone; return true; }
+    public ulong m_zone1, m_zone2;
+    public bool SetZone(int x,int z,ItemClass.Zone zone) { m_zone1=(ulong)zone; return true; }
     public void RefreshZoning(ushort id) { }
 }
 public class ZoneManager { public Array16<ZoneBlock> m_blocks = new Array16<ZoneBlock>(); }
@@ -141,6 +144,9 @@ public struct NetSegment
     public enum Flags { Created=1, Invert=16 }
     public Flags m_flags;
     public uint m_buildIndex, m_modifiedIndex;
+    public ushort m_nameSeed;
+    public enum Flags2 { ZoneNone=32, ZoneBoth=192 }
+    public Flags2 m_flags2;
     public NetInfo Info;
     public Vector3 m_startDirection, m_endDirection;
     public ushort m_startNode, m_endNode, m_blockStartLeft, m_blockEndLeft, m_blockStartRight, m_blockEndRight;
@@ -161,7 +167,7 @@ public class NetManager
 {
     public Array16<NetNode> m_nodes = new Array16<NetNode>();
     public Array16<NetSegment> m_segments = new Array16<NetSegment>();
-    public int FailSegment, FailNode;
+    public int FailSegment, FailNode, FailRelease, Releases;
     public bool ThrowAfterAllocation;
     public int SegmentAttempts, NodeAttempts;
     public bool CheckLimits() => m_nodes.ItemCount()<m_nodes.m_size && m_segments.ItemCount()<m_segments.m_size;
@@ -184,17 +190,23 @@ public class NetManager
         m_nodes.m_buffer[b].Links.Add(id);
         m_segments.m_buffer[id]=new NetSegment { m_flags=NetSegment.Flags.Created|(invert?NetSegment.Flags.Invert:0),
             m_startNode=a,m_endNode=b,m_startDirection=da,m_endDirection=db,Info=info,m_buildIndex=build,m_modifiedIndex=modified };
+        var blocks=ColossalFramework.Singleton<ZoneManager>.instance.m_blocks;
+        ushort block=blocks.Free();
+        blocks.m_buffer[block]=new ZoneBlock { m_flags=1, RowCount=4 };
+        m_segments.m_buffer[id].m_blockStartLeft=block;
         if (fail) throw new Exception("模拟路段初始化异常");
         return true;
     }
     public void ReleaseSegment(ushort id,bool keep)
     {
+        if (++Releases == FailRelease) throw new Exception("模拟拆除失败");
         var seg=m_segments.m_buffer[id];
         foreach (var n in new[]{seg.m_startNode,seg.m_endNode})
         {
             m_nodes.m_buffer[n].Links.Remove(id);
             if (!keep && m_nodes.m_buffer[n].CountSegments()==0) ReleaseNode(n);
         }
+        ColossalFramework.Singleton<ZoneManager>.instance.m_blocks.m_buffer[seg.m_blockStartLeft]=default(ZoneBlock);
         m_segments.m_buffer[id]=default(NetSegment);
     }
     public void ReleaseNode(ushort id)
