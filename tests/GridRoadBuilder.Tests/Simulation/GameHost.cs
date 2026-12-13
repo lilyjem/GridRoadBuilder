@@ -144,12 +144,16 @@ public class EconomyManager
     public enum Resource { Construction, RefundAmount }
     public int RefundLimit=int.MaxValue;
     public int Balance = 100000, ChargeLimit = int.MaxValue, WaterLimit = int.MaxValue;
-    public int PeekResource(Resource r,int amount) => Math.Min(Balance,amount);
+    public int FetchCalls;
+    public int PeekResource(Resource r,int amount) => Balance>=amount ? amount : 0;
     public int FetchResource(Resource r,int amount,ItemClass ic)
     {
-        int charged = Math.Min(PeekResource(r,amount),ic.m_service == ItemClass.Service.Water ? WaterLimit : ChargeLimit);
+        // 原版接口先查询可用额，扣除请求金额后返回查询结果。限额用来模拟模组部分扣款。
+        FetchCalls++;
+        int available=PeekResource(r,amount);
+        int charged = Math.Min(amount,ic.m_service == ItemClass.Service.Water ? WaterLimit : ChargeLimit);
         Balance -= charged;
-        return charged;
+        return Math.Min(charged,available);
     }
     public int AddResource(Resource r,int amount,ItemClass.Service s,ItemClass.SubService sub,ItemClass.Level l)
     { int credit=Math.Min(RefundLimit,amount); Balance+=credit; return credit; }

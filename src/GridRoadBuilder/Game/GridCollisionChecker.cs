@@ -219,7 +219,7 @@ namespace GridRoadBuilder.Game
             if ((hit & SegmentCollisionFlags.BuildingOverlap) != 0) reasons.Add("建筑冲突");
             if ((hit & SegmentCollisionFlags.UnsafeGap) != 0) reasons.Add("无法安全补建");
             return string.Join("、", reasons.ToArray()) + (block ? " · 阻止整批建造" :
-                string.Format(" · 跳过 {0} 段 · ₡{1:N0}", ConflictCount, EstimatedCost / 100));
+                string.Format(" · 跳过 {0} 段 · ₡{1:N2}", ConflictCount, EstimatedCost / 100m));
         }
 
         public bool HasConflicts

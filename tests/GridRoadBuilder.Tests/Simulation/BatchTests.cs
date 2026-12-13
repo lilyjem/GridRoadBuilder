@@ -28,6 +28,34 @@ namespace GridRoadBuilder.Tests.Simulation
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void RecheckCombinedCostBeforeFirstDebitAfterOtherCityExpenses(bool pipes)
+        {
+            if (pipes) EnablePipes();
+            var grid=GridLayoutCalculator.Calculate(new GridSpec {
+                LengthPointB=new Vec2(320,0),WidthPointC=new Vec2(0,320),SpacingZCells=10,Pipes=pipes
+            });
+            economy.Balance=1000000;
+            var preview=Snapshot().Validate(grid,road,road,false,false);
+            if (pipes) Assert.True(preview.Pipes.Cost>0);
+            var steps=new Queue<Action>();
+            var control=new BuildControl { NextFrame=a=>steps.Enqueue(a) };
+            bool? built=null;
+            string reason=null;
+            GridRoadBuilderExecutor.BuildGridAsync(grid,preview,road,road,GridZoneMode.None,false,history,
+                (ok,msg)=>{built=ok;reason=msg;},control:control);
+            Assert.Null(built);
+            Assert.NotEmpty(steps);
+            int afterExpense=economy.Balance=preview.EstimatedCost-1;
+            while(steps.Count!=0) steps.Dequeue()();
+            Assert.False(built);
+            AssertUntouched(afterExpense);
+            Assert.Equal(0,economy.FetchCalls);
+            Assert.Contains("资金不足",reason);
+        }
+
+        [Theory]
         [InlineData("取消")]
         [InlineData("失败")]
         [InlineData("完成")]

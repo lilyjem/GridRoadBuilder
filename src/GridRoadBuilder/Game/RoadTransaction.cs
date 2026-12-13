@@ -24,9 +24,13 @@ namespace GridRoadBuilder.Game
         {
             if (!selection.HasCapacity(_net))
                 throw new InvalidOperationException("道路节点或路段容量不足，请缩小范围");
-            int cost = selection.EstimatedCost;
+            RequireFunds(selection.EstimatedCost);
+        }
+
+        private void RequireFunds(int cost)
+        {
             if (cost > 0 && (_economy == null || _economy.PeekResource(EconomyManager.Resource.Construction, cost) < cost))
-                throw new InvalidOperationException(string.Format("资金不足，需要 ₡{0:N0}", cost / 100));
+                throw new InvalidOperationException(string.Format("资金不足，需要 ₡{0:N2}", cost / 100m));
         }
 
         internal ushort Node(NetInfo info, Vector3 position, bool junction = false)
@@ -82,6 +86,8 @@ namespace GridRoadBuilder.Game
 
         internal void Commit(int total, ItemClass roadClass, WaterPlan pipes)
         {
+            // 分批期间城市会继续支出。原版 FetchResource 即使返回零也可能已扣除请求额。
+            RequireFunds(total);
             int cost = total - (pipes?.Cost ?? 0);
             if (cost > 0)
             {
@@ -90,6 +96,7 @@ namespace GridRoadBuilder.Game
             }
             if (pipes != null && pipes.Cost > 0)
             {
+                if (cost > 0) RequireFunds(pipes.Cost);
                 Record.PipeCost = _economy.FetchResource(EconomyManager.Resource.Construction, pipes.Cost, pipes.Info.m_class);
                 Record.TotalCost += Record.PipeCost;
                 if (Record.PipeCost != pipes.Cost) throw new InvalidOperationException("水管扣款不足");

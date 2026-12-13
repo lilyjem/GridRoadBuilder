@@ -924,7 +924,7 @@ namespace GridRoadBuilder.Tool
 
             if (_currentValidation != null && !_currentValidation.CanAfford)
             {
-                _feedbackMessage = string.Format("资金不足，需要 ₡{0:N0}", _currentValidation.EstimatedCost / 100);
+                _feedbackMessage = string.Format("资金不足，需要 ₡{0:N2}", _currentValidation.EstimatedCost / 100m);
                 _feedbackIsError = true;
                 UpdatePanelStatus();
                 return;

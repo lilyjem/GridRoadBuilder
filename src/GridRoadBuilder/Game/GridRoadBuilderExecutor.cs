@@ -239,8 +239,8 @@ namespace GridRoadBuilder.Game
                 ApplyAutoZoning(nm, zm, grid, tiers, elevations, zone, plan, selection, tx.Record, zoneOutside, allocation);
             tx.Record.Capture(nm);
             int connections = tx.Junctions.Count + selection.SnappedNodeCount + selection.AutoConnectors.Count;
-            tx.Record.Summary = string.Format("{0}×{1} 网格，{2} 段新路，₡{3:N0}，连路 {4}，实际分区 {5} 格",
-                plan.Columns, plan.Rows, roadCount, selection.EstimatedCost / 100, connections, cells);
+            tx.Record.Summary = string.Format("{0}×{1} 网格，{2} 段新路，₡{3:N2}，连路 {4}，实际分区 {5} 格",
+                plan.Columns, plan.Rows, roadCount, selection.EstimatedCost / 100m, connections, cells);
             if (selection.Pipes != null) tx.Record.Summary += "\n" + selection.Pipes.Status;
             if (zone == GridZoneMode.Proportional || zone == GridZoneMode.ByRoad)
                 tx.Record.Summary += "\n实际 " + allocation.Summary;
