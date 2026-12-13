@@ -1,0 +1,266 @@
+using System;
+using System.Collections.Generic;
+
+namespace GridRoadBuilder.Core
+{
+    /// <summary>
+    /// Computes rotated, subdivided rectangular road grid plans from 3 user points.
+    /// </summary>
+    public static class GridLayoutCalculator
+    {
+        /// <summary>
+        /// Snaps the heading of A -> rawB to the nearest multiple of angleSnapDegrees while preserving length.
+        /// </summary>
+        public static Vec2 SnapDirectionEndpoint(Vec2 originA, Vec2 rawB, float angleSnapDegrees)
+        {
+            Vec2 delta = rawB - originA;
+            float len = delta.Length;
+            if (angleSnapDegrees <= 0f || len <= 1e-4f)
+            {
+                return rawB;
+            }
+
+            double rawAngle = Math.Atan2(delta.Z, delta.X);
+            double stepRad = angleSnapDegrees * (Math.PI / 180.0);
+            double snappedAngle = Math.Round(rawAngle / stepRad) * stepRad;
+
+            return new Vec2(
+                originA.X + (float)(Math.Cos(snappedAngle) * len),
+                originA.Z + (float)(Math.Sin(snappedAngle) * len));
+        }
+
+        public static GridPlan Calculate(GridSpec spec)
+        {
+            if (spec == null)
+            {
+                return GridPlan.Invalid("Grid specification is null");
+            }
+
+            Vec2 pointA = spec.OriginA;
+            Vec2 pointB = SnapDirectionEndpoint(pointA, spec.LengthPointB, spec.AngleSnapDegrees);
+            Vec2 deltaU = pointB - pointA;
+            float length = deltaU.Length;
+            if (length < GridSpec.MinDragLengthMeters)
+            {
+                return GridPlan.Invalid("Base length is too short");
+            }
+
+            Vec2 axisU = deltaU / length;
+            Vec2 axisV = axisU.PerpendicularLeft;
+
+            float signedWidth = Vec2.Dot(spec.WidthPointC - pointA, axisV);
+            float widthSign = signedWidth >= 0f ? 1f : -1f;
+            float width = Math.Abs(signedWidth);
+            if (width < GridSpec.MinDragLengthMeters)
+            {
+                return GridPlan.Invalid("Grid width is too narrow");
+            }
+
+            Vec2 signedAxisV = axisV * widthSign;
+            float spacingXMeters = GridSpec.ClampSpacing(spec.SpacingXCells) * GridSpec.CellSizeMeters;
+            float spacingZMeters = GridSpec.ClampSpacing(spec.SpacingZCells) * GridSpec.CellSizeMeters;
+            float maxSegLen = spec.MaxSegmentLengthMetersLimit > 0f
+                ? spec.MaxSegmentLengthMetersLimit
+                : GridSpec.MaxSegmentLengthMeters;
+
+            List<float> uOffsets = BuildAxisOffsets(length, spacingXMeters);
+            List<float> vOffsets = BuildAxisOffsets(width, spacingZMeters);
+
+            int colCount = uOffsets.Count;
+            int rowCount = vOffsets.Count;
+
+            double rotDeg = Math.Atan2(axisU.Z, axisU.X) * (180.0 / Math.PI);
+            rotDeg = ((rotDeg % 360.0) + 360.0) % 360.0;
+            if (rotDeg >= 360.0)
+            {
+                rotDeg = 0.0;
+            }
+
+            GridPlan plan = new GridPlan
+            {
+                AxisU = axisU,
+                AxisV = axisV,
+                LengthMeters = length,
+                WidthMeters = width,
+                WidthSign = widthSign,
+                Columns = colCount,
+                Rows = rowCount,
+                RotationDegrees = (float)rotDeg,
+                CornerA = pointA,
+                CornerB = pointA + axisU * length,
+                CornerC = pointA + axisU * length + signedAxisV * width,
+                CornerD = pointA + signedAxisV * width
+            };
+
+            int[,] intersectionIds = new int[colCount, rowCount];
+            for (int c = 0; c < colCount; c++)
+            {
+                for (int r = 0; r < rowCount; r++)
+                {
+                    intersectionIds[c, r] = -1;
+                }
+            }
+
+            // Horizontal lines (along axisU, constant row)
+            for (int r = 0; r < rowCount; r++)
+            {
+                bool isPerimeter = (r == 0 || r == rowCount - 1);
+                if (!spec.IncludePerimeter && isPerimeter)
+                {
+                    continue;
+                }
+
+                for (int c = 0; c < colCount - 1; c++)
+                {
+                    int n0 = GetOrCreateIntersectionNode(plan, intersectionIds, pointA, axisU, signedAxisV, uOffsets, vOffsets, c, r);
+                    int n1 = GetOrCreateIntersectionNode(plan, intersectionIds, pointA, axisU, signedAxisV, uOffsets, vOffsets, c + 1, r);
+                    EmitSubdividedSegment(plan, n0, n1, isPerimeter, true, maxSegLen);
+                }
+            }
+
+            // Vertical lines (along signedAxisV, constant col)
+            for (int c = 0; c < colCount; c++)
+            {
+                bool isPerimeter = (c == 0 || c == colCount - 1);
+                if (!spec.IncludePerimeter && isPerimeter)
+                {
+                    continue;
+                }
+
+                for (int r = 0; r < rowCount - 1; r++)
+                {
+                    int n0 = GetOrCreateIntersectionNode(plan, intersectionIds, pointA, axisU, signedAxisV, uOffsets, vOffsets, c, r);
+                    int n1 = GetOrCreateIntersectionNode(plan, intersectionIds, pointA, axisU, signedAxisV, uOffsets, vOffsets, c, r + 1);
+                    EmitSubdividedSegment(plan, n0, n1, isPerimeter, false, maxSegLen);
+                }
+            }
+
+            if (plan.Segments.Count == 0)
+            {
+                return GridPlan.Invalid("Area too small without perimeter roads");
+            }
+
+            plan.IsValid = true;
+            return plan;
+        }
+
+        private static List<float> BuildAxisOffsets(float totalSpan, float spacing)
+        {
+            List<float> offsets = new List<float>();
+            offsets.Add(0f);
+
+            float minSliver = Math.Max(GridSpec.MinDragLengthMeters, spacing * 0.45f);
+            for (int k = 1; ; k++)
+            {
+                float pos = k * spacing;
+                if (pos > totalSpan - minSliver)
+                {
+                    break;
+                }
+
+                offsets.Add(pos);
+            }
+
+            offsets.Add(totalSpan);
+            return offsets;
+        }
+
+        private static int GetOrCreateIntersectionNode(
+            GridPlan plan,
+            int[,] intersectionIds,
+            Vec2 originA,
+            Vec2 axisU,
+            Vec2 signedAxisV,
+            List<float> uOffsets,
+            List<float> vOffsets,
+            int col,
+            int row)
+        {
+            int existing = intersectionIds[col, row];
+            if (existing >= 0)
+            {
+                return existing;
+            }
+
+            Vec2 pos = originA + axisU * uOffsets[col] + signedAxisV * vOffsets[row];
+            int idx = plan.Nodes.Count;
+            plan.Nodes.Add(new GridNode
+            {
+                Index = idx,
+                Position = pos,
+                IsIntersection = true,
+                ColIndex = col,
+                RowIndex = row
+            });
+            intersectionIds[col, row] = idx;
+            return idx;
+        }
+
+        private static void EmitSubdividedSegment(
+            GridPlan plan,
+            int startNodeIndex,
+            int endNodeIndex,
+            bool isPerimeter,
+            bool isHorizontal,
+            float maxSegmentLength)
+        {
+            Vec2 p0 = plan.Nodes[startNodeIndex].Position;
+            Vec2 p1 = plan.Nodes[endNodeIndex].Position;
+            float dist = Vec2.Distance(p0, p1);
+            if (dist <= 1e-3f)
+            {
+                return;
+            }
+
+            if (maxSegmentLength <= 0f || dist <= maxSegmentLength)
+            {
+                AddSegment(plan, startNodeIndex, endNodeIndex, isPerimeter, isHorizontal, dist);
+                return;
+            }
+
+            int subdivisions = (int)Math.Ceiling(dist / maxSegmentLength);
+            int prevIdx = startNodeIndex;
+            for (int s = 1; s < subdivisions; s++)
+            {
+                float t = (float)s / subdivisions;
+                Vec2 midPos = Vec2.Lerp(p0, p1, t);
+                int midIdx = plan.Nodes.Count;
+                plan.Nodes.Add(new GridNode
+                {
+                    Index = midIdx,
+                    Position = midPos,
+                    IsIntersection = false,
+                    ColIndex = -1,
+                    RowIndex = -1
+                });
+
+                float segLen = Vec2.Distance(plan.Nodes[prevIdx].Position, midPos);
+                AddSegment(plan, prevIdx, midIdx, isPerimeter, isHorizontal, segLen);
+                prevIdx = midIdx;
+            }
+
+            float finalLen = Vec2.Distance(plan.Nodes[prevIdx].Position, p1);
+            AddSegment(plan, prevIdx, endNodeIndex, isPerimeter, isHorizontal, finalLen);
+        }
+
+        private static void AddSegment(
+            GridPlan plan,
+            int startNodeIndex,
+            int endNodeIndex,
+            bool isPerimeter,
+            bool isHorizontal,
+            float lengthMeters)
+        {
+            int idx = plan.Segments.Count;
+            plan.Segments.Add(new GridSegment
+            {
+                Index = idx,
+                StartNodeIndex = startNodeIndex,
+                EndNodeIndex = endNodeIndex,
+                IsPerimeter = isPerimeter,
+                IsHorizontal = isHorizontal,
+                LengthMeters = lengthMeters
+            });
+        }
+    }
+}

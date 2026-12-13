@@ -1,0 +1,539 @@
+using System;
+using ColossalFramework.UI;
+using GridRoadBuilder.Core;
+using GridRoadBuilder.Game;
+using GridRoadBuilder.Tool;
+using UnityEngine;
+
+namespace GridRoadBuilder.UI
+{
+    /// <summary>
+    /// In-game floating configuration and status panel for Grid Road Builder V0.2.
+    /// </summary>
+    public sealed class GridSettingsPanel : UIPanel
+    {
+        public static GridSettingsPanel Instance { get; private set; }
+
+        private GridRoadTool _tool;
+        private UIDropDown _perimeterRoadDropDown;
+        private UIDropDown _interiorRoadDropDown;
+        private UILabel _spacingXValueLabel;
+        private UILabel _spacingZValueLabel;
+        private UIButton _autoSpacingButton;
+        private UIButton _perimeterButton;
+        private UIButton _autoConnectButton;
+        private UIButton _terrainAdaptButton;
+        private UIDropDown _zoneModeDropDown;
+        private UIButton _collisionBlockButton;
+        private UILabel _stageLabel;
+        private UILabel _metricsLabel;
+        private UILabel _costLabel;
+        private UILabel _validationLabel;
+        private UIButton _undoButton;
+        private UIButton _resetButton;
+        private bool _suppressDropdownEvents;
+
+        public static GridSettingsPanel ShowFor(GridRoadTool tool)
+        {
+            if (Instance == null)
+            {
+                UIView view = UIView.GetAView();
+                if (view == null)
+                {
+                    return null;
+                }
+
+                Instance = view.AddUIComponent(typeof(GridSettingsPanel)) as GridSettingsPanel;
+            }
+
+            if (Instance != null)
+            {
+                Instance._tool = tool;
+                Instance.isVisible = true;
+                Instance.BringToFront();
+                Instance.RefreshControls();
+            }
+
+            return Instance;
+        }
+
+        public static void HidePanel()
+        {
+            if (Instance != null)
+            {
+                Instance.isVisible = false;
+            }
+        }
+
+        public static void DestroyPanel()
+        {
+            if (Instance != null)
+            {
+                Destroy(Instance.gameObject);
+                Instance = null;
+            }
+        }
+
+        public override void Start()
+        {
+            base.Start();
+
+            name = "GridRoadBuilderPanel";
+            backgroundSprite = "MenuPanel2";
+            canFocus = true;
+            isInteractive = true;
+            width = 368f;
+            height = 558f;
+
+            UIView view = GetUIView();
+            float viewW = view != null ? view.fixedWidth : 1920f;
+            float viewH = view != null ? view.fixedHeight : 1080f;
+            float x = ModSettings.PanelPosX.value >= 0f ? ModSettings.PanelPosX.value : viewW - width - 30f;
+            float y = ModSettings.PanelPosY.value >= 0f ? ModSettings.PanelPosY.value : 90f;
+            relativePosition = new Vector3(
+                Mathf.Clamp(x, 10f, Math.Max(10f, viewW - width - 10f)),
+                Mathf.Clamp(y, 10f, Math.Max(10f, viewH - height - 10f)));
+
+            BuildHeader();
+            BuildControls();
+            RefreshControls();
+        }
+
+        public override void OnDestroy()
+        {
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+
+            base.OnDestroy();
+        }
+
+        public void RefreshControls()
+        {
+            if (_perimeterRoadDropDown == null)
+            {
+                return;
+            }
+
+            _suppressDropdownEvents = true;
+            try
+            {
+                if (_tool != null && _tool.Catalog != null)
+                {
+                    string[] roadNames = _tool.Catalog.GetDisplayNames();
+                    if (roadNames.Length == 0)
+                    {
+                        roadNames = new[] { "未找到道路 / No Road" };
+                    }
+
+                    _perimeterRoadDropDown.items = roadNames;
+                    _perimeterRoadDropDown.selectedIndex = Mathf.Clamp(_tool.Catalog.PerimeterIndex, 0, roadNames.Length - 1);
+
+                    _interiorRoadDropDown.items = roadNames;
+                    _interiorRoadDropDown.selectedIndex = Mathf.Clamp(_tool.Catalog.InteriorIndex, 0, roadNames.Length - 1);
+                }
+
+                int zoneIdx = (int)GridAutomation.ClampZoneMode(ModSettings.AutoZoneMode.value);
+                if (_zoneModeDropDown != null && _zoneModeDropDown.items != null && _zoneModeDropDown.items.Length > 0)
+                {
+                    _zoneModeDropDown.selectedIndex = Mathf.Clamp(zoneIdx, 0, _zoneModeDropDown.items.Length - 1);
+                }
+            }
+            finally
+            {
+                _suppressDropdownEvents = false;
+            }
+
+            int sx = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value);
+            int sz = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value);
+            _spacingXValueLabel.text = sx + " 格 (" + (sx * 8) + "m)";
+            _spacingZValueLabel.text = sz + " 格 (" + (sz * 8) + "m)";
+
+            _autoSpacingButton.text = ModSettings.AutoOptimalSpacing.value ? "最佳间距: 开" : "最佳间距: 关";
+            _perimeterButton.text = ModSettings.IncludePerimeter.value ? "外围道路: 开" : "外围道路: 关";
+            _autoConnectButton.text = ModSettings.AutoConnectRoads.value ? "自动连路: 开" : "自动连路: 关";
+            _terrainAdaptButton.text = ModSettings.TerrainAdaptation.value ? "地形适配: 开" : "地形适配: 关";
+
+            bool block = ModSettings.BlockOnCollision.value;
+            _collisionBlockButton.text = block ? "碰撞阻止建造: 开启 (On)" : "碰撞阻止建造: 仅警告";
+
+            int undoCount = _tool != null && _tool.History != null ? _tool.History.Count : 0;
+            _undoButton.text = "撤销上次 (" + undoCount + ")";
+            _undoButton.isEnabled = undoCount > 0;
+        }
+
+        public void UpdateLiveStatus(
+            GridDrawStage stage,
+            GridPlan plan,
+            GridValidationResult validation,
+            string feedbackMessage,
+            bool feedbackError)
+        {
+            if (_stageLabel == null)
+            {
+                return;
+            }
+
+            switch (stage)
+            {
+                case GridDrawStage.Idle:
+                    _stageLabel.text = "步骤 1/3: 左键点击起点 A (靠近已有路自动吸附)";
+                    _metricsLabel.text = "按住 Shift 锁定 15° | Ctrl+Z 撤销";
+                    _costLabel.text = "预估费用: --";
+                    _costLabel.textColor = new Color32(200, 210, 220, 255);
+                    break;
+                case GridDrawStage.SelectingLength:
+                    _stageLabel.text = "步骤 2/3: 沿方向或已有路边移动，左键锁定 B";
+                    _metricsLabel.text = "右键返回上一步 | 沿已有路拉开可自动复用边路";
+                    _costLabel.text = "预估费用: --";
+                    _costLabel.textColor = new Color32(200, 210, 220, 255);
+                    break;
+                case GridDrawStage.SelectingWidth:
+                    _stageLabel.text = "步骤 3/3: 移动确定宽度，左键建造网格";
+                    if (plan != null && plan.IsValid)
+                    {
+                        _metricsLabel.text = string.Format(
+                            "{0}x{1} 路网 | {2:F0}m x {3:F0}m | {4:F1}° | {5} 段",
+                            plan.Columns,
+                            plan.Rows,
+                            plan.LengthMeters,
+                            plan.WidthMeters,
+                            plan.RotationDegrees,
+                            plan.Segments.Count);
+                    }
+                    else
+                    {
+                        _metricsLabel.text = plan != null && !string.IsNullOrEmpty(plan.InvalidReason)
+                            ? plan.InvalidReason
+                            : "继续拖动以展开网格宽度";
+                    }
+
+                    if (validation != null)
+                    {
+                        int displayCost = validation.EstimatedCost / 100;
+                        if (validation.CanAfford)
+                        {
+                            _costLabel.text = string.Format("预估费用: ₡{0:N0}", displayCost);
+                            _costLabel.textColor = new Color32(255, 220, 110, 255);
+                        }
+                        else
+                        {
+                            _costLabel.text = string.Format("资金不足! 需 ₡{0:N0}", displayCost);
+                            _costLabel.textColor = new Color32(255, 100, 100, 255);
+                        }
+                    }
+                    else
+                    {
+                        _costLabel.text = "预估费用: --";
+                        _costLabel.textColor = new Color32(200, 210, 220, 255);
+                    }
+                    break;
+            }
+
+            if (!string.IsNullOrEmpty(feedbackMessage))
+            {
+                _validationLabel.text = feedbackMessage;
+                _validationLabel.textColor = feedbackError
+                    ? new Color32(255, 110, 110, 255)
+                    : new Color32(130, 235, 160, 255);
+            }
+            else if (stage == GridDrawStage.SelectingWidth && validation != null && !string.IsNullOrEmpty(validation.SummaryText))
+            {
+                _validationLabel.text = validation.SummaryText;
+                _validationLabel.textColor = (validation.HasConflicts || !validation.CanAfford)
+                    ? new Color32(255, 110, 110, 255)
+                    : new Color32(130, 235, 160, 255);
+            }
+            else
+            {
+                _validationLabel.text = "就绪 / Ready";
+                _validationLabel.textColor = new Color32(190, 220, 240, 255);
+            }
+        }
+
+        private void BuildHeader()
+        {
+            UIDragHandle drag = AddUIComponent<UIDragHandle>();
+            drag.target = this;
+            drag.relativePosition = Vector3.zero;
+            drag.size = new Vector2(width, 38f);
+            drag.constrainToScreen = true;
+            drag.eventPositionChanged += (c, pos) =>
+            {
+                ModSettings.PanelPosX.value = relativePosition.x;
+                ModSettings.PanelPosY.value = relativePosition.y;
+            };
+
+            UILabel title = AddUIComponent<UILabel>();
+            title.text = "Grid Road Builder v" + GridRoadBuilderMod.ModVersion;
+            title.textScale = 0.92f;
+            title.textColor = new Color32(255, 214, 92, 255);
+            title.relativePosition = new Vector3(14f, 11f);
+
+            UIButton closeBtn = AddUIComponent<UIButton>();
+            closeBtn.size = new Vector2(24f, 24f);
+            closeBtn.relativePosition = new Vector3(width - 32f, 7f);
+            closeBtn.normalBgSprite = "buttonclose";
+            closeBtn.hoveredBgSprite = "buttonclosehover";
+            closeBtn.pressedBgSprite = "buttonclosepressed";
+            closeBtn.eventClick += (c, p) =>
+            {
+                if (_tool != null)
+                {
+                    _tool.DeactivateTool();
+                }
+                else
+                {
+                    isVisible = false;
+                }
+            };
+        }
+
+        private void BuildControls()
+        {
+            float y = 46f;
+            const float rowStep = 33f;
+            float controlX = 98f;
+            float controlW = width - controlX - 14f;
+            float rightBtnX = width - 42f;
+            float valueW = rightBtnX - (controlX + 34f);
+            float halfBtnW = (width - 36f) * 0.5f;
+
+            // Perimeter (Arterial) road dropdown
+            CreateLabel("主干道(外)", 14f, y + 5f, 80f);
+            _perimeterRoadDropDown = CreateDropDown(controlX, y, controlW, 27f);
+            _perimeterRoadDropDown.eventSelectedIndexChanged += (c, index) =>
+            {
+                if (_suppressDropdownEvents || _tool == null) return;
+                _tool.Catalog.SelectPerimeterIndex(index);
+                _tool.ApplyOptimalSpacingIfEnabled();
+                _tool.NotifySettingsChanged();
+                RefreshControls();
+            };
+
+            // Interior road dropdown
+            y += rowStep;
+            CreateLabel("内部道路", 14f, y + 5f, 80f);
+            _interiorRoadDropDown = CreateDropDown(controlX, y, controlW, 27f);
+            _interiorRoadDropDown.eventSelectedIndexChanged += (c, index) =>
+            {
+                if (_suppressDropdownEvents || _tool == null) return;
+                _tool.Catalog.SelectInteriorIndex(index);
+                _tool.ApplyOptimalSpacingIfEnabled();
+                _tool.NotifySettingsChanged();
+                RefreshControls();
+            };
+
+            // Horizontal spacing X
+            y += rowStep;
+            CreateLabel("横向间距", 14f, y + 5f, 80f);
+            UIButton minusX = CreateSmallButton("-", controlX, y, 28f, 26f);
+            minusX.eventClick += (c, p) => AdjustSpacingX(-1);
+            _spacingXValueLabel = CreateLabel("10 格 (80m)", controlX + 32f, y + 5f, valueW);
+            _spacingXValueLabel.textAlignment = UIHorizontalAlignment.Center;
+            UIButton plusX = CreateSmallButton("+", rightBtnX, y, 28f, 26f);
+            plusX.eventClick += (c, p) => AdjustSpacingX(1);
+
+            // Vertical spacing Z
+            y += rowStep;
+            CreateLabel("纵向间距", 14f, y + 5f, 80f);
+            UIButton minusZ = CreateSmallButton("-", controlX, y, 28f, 26f);
+            minusZ.eventClick += (c, p) => AdjustSpacingZ(-1);
+            _spacingZValueLabel = CreateLabel("18 格 (144m)", controlX + 32f, y + 5f, valueW);
+            _spacingZValueLabel.textAlignment = UIHorizontalAlignment.Center;
+            UIButton plusZ = CreateSmallButton("+", rightBtnX, y, 28f, 26f);
+            plusZ.eventClick += (c, p) => AdjustSpacingZ(1);
+
+            // Toggle row 1: Auto Optimal Spacing | Include Perimeter
+            y += rowStep + 3f;
+            _autoSpacingButton = CreateWideButton("最佳间距: 开", 14f, y, halfBtnW, 28f);
+            _autoSpacingButton.eventClick += (c, p) =>
+            {
+                ModSettings.AutoOptimalSpacing.value = !ModSettings.AutoOptimalSpacing.value;
+                if (_tool != null)
+                {
+                    _tool.ApplyOptimalSpacingIfEnabled();
+                    _tool.NotifySettingsChanged();
+                }
+                RefreshControls();
+            };
+
+            _perimeterButton = CreateWideButton("外围道路: 开", 22f + halfBtnW, y, halfBtnW, 28f);
+            _perimeterButton.eventClick += (c, p) =>
+            {
+                ModSettings.IncludePerimeter.value = !ModSettings.IncludePerimeter.value;
+                if (_tool != null) _tool.NotifySettingsChanged();
+                RefreshControls();
+            };
+
+            // Toggle row 2: Auto-Connect Roads | Terrain Adaptation
+            y += 34f;
+            _autoConnectButton = CreateWideButton("自动连路: 开", 14f, y, halfBtnW, 28f);
+            _autoConnectButton.eventClick += (c, p) =>
+            {
+                ModSettings.AutoConnectRoads.value = !ModSettings.AutoConnectRoads.value;
+                if (_tool != null) _tool.NotifySettingsChanged();
+                RefreshControls();
+            };
+
+            _terrainAdaptButton = CreateWideButton("地形适配: 开", 22f + halfBtnW, y, halfBtnW, 28f);
+            _terrainAdaptButton.eventClick += (c, p) =>
+            {
+                ModSettings.TerrainAdaptation.value = !ModSettings.TerrainAdaptation.value;
+                if (_tool != null) _tool.NotifySettingsChanged();
+                RefreshControls();
+            };
+
+            // Auto-Zone dropdown
+            y += 34f;
+            CreateLabel("自动分区", 14f, y + 5f, 80f);
+            _zoneModeDropDown = CreateDropDown(controlX, y, controlW, 27f);
+            string[] zoneLabels = new string[GridAutomation.ZoneModeCount];
+            for (int i = 0; i < zoneLabels.Length; i++)
+            {
+                zoneLabels[i] = GridAutomation.GetZoneModeLabel((GridZoneMode)i);
+            }
+            _zoneModeDropDown.items = zoneLabels;
+            _zoneModeDropDown.eventSelectedIndexChanged += (c, index) =>
+            {
+                if (_suppressDropdownEvents) return;
+                ModSettings.AutoZoneMode.value = (int)GridAutomation.ClampZoneMode(index);
+            };
+
+            // Collision block toggle
+            y += 34f;
+            _collisionBlockButton = CreateWideButton("碰撞阻止建造: 开启", 14f, y, width - 28f, 28f);
+            _collisionBlockButton.eventClick += (c, p) =>
+            {
+                ModSettings.BlockOnCollision.value = !ModSettings.BlockOnCollision.value;
+                RefreshControls();
+            };
+
+            // Status / live telemetry labels
+            y += 36f;
+            _stageLabel = CreateLabel("步骤 1/3: 左键点击起点 A (靠近已有路自动吸附)", 14f, y, width - 28f);
+            _stageLabel.textColor = new Color32(135, 215, 255, 255);
+            _stageLabel.wordWrap = true;
+            _stageLabel.height = 30f;
+
+            y += 30f;
+            _metricsLabel = CreateLabel("", 14f, y, width - 28f);
+            _metricsLabel.textScale = 0.78f;
+            _metricsLabel.textColor = new Color32(225, 225, 225, 255);
+            _metricsLabel.wordWrap = true;
+            _metricsLabel.height = 30f;
+
+            y += 30f;
+            _costLabel = CreateLabel("预估费用: --", 14f, y, width - 28f);
+            _costLabel.textScale = 0.84f;
+            _costLabel.textColor = new Color32(255, 220, 110, 255);
+            _costLabel.height = 24f;
+
+            y += 26f;
+            _validationLabel = CreateLabel("就绪 / Ready", 14f, y, width - 28f);
+            _validationLabel.textScale = 0.8f;
+            _validationLabel.wordWrap = true;
+            _validationLabel.height = 46f;
+
+            // Undo & Reset buttons
+            float bottomY = height - 42f;
+            _undoButton = CreateWideButton("撤销上次 (0)", 14f, bottomY, halfBtnW, 30f);
+            _undoButton.eventClick += (c, p) =>
+            {
+                if (_tool != null) _tool.TriggerUndo();
+            };
+
+            _resetButton = CreateWideButton("重置绘制 (Reset)", 22f + halfBtnW, bottomY, halfBtnW, 30f);
+            _resetButton.eventClick += (c, p) =>
+            {
+                if (_tool != null) _tool.ResetDrawing();
+            };
+        }
+
+        private void AdjustSpacingX(int delta)
+        {
+            ModSettings.AutoOptimalSpacing.value = false;
+            ModSettings.SpacingXCells.value = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value + delta);
+            if (_tool != null) _tool.NotifySettingsChanged();
+            RefreshControls();
+        }
+
+        private void AdjustSpacingZ(int delta)
+        {
+            ModSettings.AutoOptimalSpacing.value = false;
+            ModSettings.SpacingZCells.value = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value + delta);
+            if (_tool != null) _tool.NotifySettingsChanged();
+            RefreshControls();
+        }
+
+        private UIDropDown CreateDropDown(float x, float y, float w, float h)
+        {
+            UIDropDown dd = AddUIComponent<UIDropDown>();
+            dd.size = new Vector2(w, h);
+            dd.relativePosition = new Vector3(x, y);
+            dd.normalBgSprite = "TextFieldPanel";
+            dd.hoveredBgSprite = "TextFieldPanelHovered";
+            dd.focusedBgSprite = "TextFieldPanel";
+            dd.listBackground = "GenericPanelLight";
+            dd.itemHover = "ListItemHover";
+            dd.itemHighlight = "ListItemHighlight";
+            dd.textScale = 0.8f;
+            dd.textColor = new Color32(240, 240, 240, 255);
+            dd.popupColor = new Color32(45, 52, 61, 255);
+            dd.popupTextColor = new Color32(240, 240, 240, 255);
+            dd.itemHeight = 24;
+            dd.listWidth = (int)w;
+            dd.listHeight = 240;
+            dd.listPosition = UIDropDown.PopupListPosition.Below;
+            dd.clampListToScreen = true;
+            dd.enableMouseWheel = true;
+            dd.horizontalAlignment = UIHorizontalAlignment.Left;
+            dd.verticalAlignment = UIVerticalAlignment.Middle;
+            dd.textFieldPadding = new RectOffset(8, 24, 5, 0);
+            dd.itemPadding = new RectOffset(8, 8, 4, 0);
+            dd.triggerButton = dd;
+
+            UILabel arrow = dd.AddUIComponent<UILabel>();
+            arrow.text = "v";
+            arrow.textScale = 0.72f;
+            arrow.textColor = new Color32(210, 220, 230, 255);
+            arrow.relativePosition = new Vector3(w - 16f, 6f);
+            arrow.isInteractive = false;
+
+            return dd;
+        }
+
+        private UILabel CreateLabel(string text, float x, float y, float w)
+        {
+            UILabel lbl = AddUIComponent<UILabel>();
+            lbl.autoSize = false;
+            lbl.size = new Vector2(w, 22f);
+            lbl.relativePosition = new Vector3(x, y);
+            lbl.text = text;
+            lbl.textScale = 0.82f;
+            lbl.textColor = new Color32(240, 240, 240, 255);
+            return lbl;
+        }
+
+        private UIButton CreateSmallButton(string text, float x, float y, float w, float h)
+        {
+            UIButton btn = AddUIComponent<UIButton>();
+            btn.size = new Vector2(w, h);
+            btn.relativePosition = new Vector3(x, y);
+            btn.text = text;
+            btn.textScale = 0.85f;
+            btn.normalBgSprite = "ButtonMenu";
+            btn.hoveredBgSprite = "ButtonMenuHovered";
+            btn.pressedBgSprite = "ButtonMenuPressed";
+            return btn;
+        }
+
+        private UIButton CreateWideButton(string text, float x, float y, float w, float h)
+        {
+            UIButton btn = CreateSmallButton(text, x, y, w, h);
+            btn.textScale = 0.8f;
+            return btn;
+        }
+    }
+}

@@ -1,0 +1,860 @@
+using System;
+using System.Collections.Generic;
+using ColossalFramework;
+using ColossalFramework.Math;
+using ColossalFramework.UI;
+using GridRoadBuilder.Core;
+using GridRoadBuilder.Game;
+using GridRoadBuilder.UI;
+using UnifiedUI.Helpers;
+using UnityEngine;
+
+namespace GridRoadBuilder.Tool
+{
+    /// <summary>
+    /// Interactive 3-point grid road placement tool with live overlay preview, collision check, V0.2 automation, and undo.
+    /// </summary>
+    public sealed class GridRoadTool : ToolBase
+    {
+        public static GridRoadTool Instance { get; private set; }
+
+        private readonly GridDrawStateMachine _stateMachine = new GridDrawStateMachine();
+        private readonly RoadPrefabCatalog _catalog = new RoadPrefabCatalog();
+        private readonly GridCollisionChecker _collisionChecker = new GridCollisionChecker();
+        private readonly UndoHistory _undoHistory = new UndoHistory(20);
+        private readonly Queue<Action> _mainThreadActions = new Queue<Action>();
+        private readonly object _actionLock = new object();
+
+        private Texture2D _iconTexture;
+        private UIComponent _uuiButton;
+        private GridPlan _currentPlan;
+        private GridValidationResult _currentValidation;
+        private string _feedbackMessage;
+        private bool _feedbackIsError;
+        private bool _isBuilding;
+        private bool _cursorSnappedToRoad;
+
+        public RoadPrefabCatalog Catalog
+        {
+            get { return _catalog; }
+        }
+
+        public UndoHistory History
+        {
+            get { return _undoHistory; }
+        }
+
+        public static GridRoadTool Create()
+        {
+            if (Instance != null)
+            {
+                return Instance;
+            }
+
+            if (ToolsModifierControl.toolController == null)
+            {
+                return null;
+            }
+
+            GridRoadTool existing = ToolsModifierControl.toolController.gameObject.GetComponent<GridRoadTool>();
+            if (existing != null)
+            {
+                Instance = existing;
+                return existing;
+            }
+
+            Instance = ToolsModifierControl.toolController.gameObject.AddComponent<GridRoadTool>();
+            return Instance;
+        }
+
+        public static void DestroyInstance()
+        {
+            if (Instance != null)
+            {
+                Destroy(Instance);
+                Instance = null;
+            }
+        }
+
+        protected override void Awake()
+        {
+            base.Awake();
+            Instance = this;
+
+            try
+            {
+                _iconTexture = IconGenerator.CreateGridIcon();
+                UUIHotKeys hotkeys = new UUIHotKeys
+                {
+                    ActivationKey = ModSettings.ActivationHotkey
+                };
+                _uuiButton = UUIHelpers.RegisterToolButton(
+                    name: "GridRoadBuilderButton",
+                    groupName: null,
+                    tooltip: "Grid Road Builder (Ctrl+Shift+G)",
+                    tool: this,
+                    icon: _iconTexture,
+                    hotkeys: hotkeys);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[GridRoadBuilder] UnifiedUI button registration failed: " + ex.Message);
+            }
+
+            // Do not hijack the active tool when attached on level load
+            enabled = false;
+        }
+
+        protected override void OnEnable()
+        {
+            base.OnEnable();
+            _catalog.Refresh();
+            ApplyOptimalSpacingIfEnabled();
+            _collisionChecker.RefreshSnapshot();
+            _stateMachine.Reset();
+            _currentPlan = null;
+            _currentValidation = null;
+            _feedbackMessage = null;
+            _feedbackIsError = false;
+            _cursorSnappedToRoad = false;
+
+            GridSettingsPanel panel = GridSettingsPanel.ShowFor(this);
+            if (panel != null)
+            {
+                panel.UpdateLiveStatus(_stateMachine.Stage, null, null, null, false);
+            }
+        }
+
+        protected override void OnDisable()
+        {
+            _stateMachine.Reset();
+            _currentPlan = null;
+            _currentValidation = null;
+            _cursorSnappedToRoad = false;
+            GridSettingsPanel.HidePanel();
+            base.OnDisable();
+        }
+
+        protected override void OnDestroy()
+        {
+            try
+            {
+                GridSettingsPanel.DestroyPanel();
+
+                if (_uuiButton != null)
+                {
+                    _uuiButton.Destroy();
+                    _uuiButton = null;
+                }
+
+                if (_iconTexture != null)
+                {
+                    Destroy(_iconTexture);
+                    _iconTexture = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[GridRoadBuilder] OnDestroy cleanup error: " + ex.Message);
+            }
+
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+
+            base.OnDestroy();
+        }
+
+        public void DeactivateTool()
+        {
+            ToolsModifierControl.SetTool<DefaultTool>();
+        }
+
+        public void ResetDrawing()
+        {
+            _stateMachine.Reset();
+            _currentPlan = null;
+            _currentValidation = null;
+            _cursorSnappedToRoad = false;
+            _feedbackMessage = "已重置绘制 / Reset";
+            _feedbackIsError = false;
+            UpdatePanelStatus();
+        }
+
+        public void ApplyOptimalSpacingIfEnabled()
+        {
+            if (!ModSettings.AutoOptimalSpacing.value)
+            {
+                return;
+            }
+
+            NetInfo perim = _catalog.PerimeterRoad;
+            NetInfo inter = _catalog.InteriorRoad;
+            float pHalf = perim != null ? perim.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
+            float iHalf = inter != null ? inter.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
+
+            int optX, optZ;
+            GridAutomation.ComputeOptimalSpacingCells(pHalf, iHalf, out optX, out optZ);
+            ModSettings.SpacingXCells.value = optX;
+            ModSettings.SpacingZCells.value = optZ;
+        }
+
+        public void NotifySettingsChanged()
+        {
+            RecomputePreview();
+            UpdatePanelStatus();
+        }
+
+        public void SyncPanelFromSettings()
+        {
+            if (GridSettingsPanel.Instance != null)
+            {
+                GridSettingsPanel.Instance.RefreshControls();
+            }
+
+            NotifySettingsChanged();
+        }
+
+        public void TriggerUndo()
+        {
+            if (_isBuilding || _undoHistory.Count == 0)
+            {
+                return;
+            }
+
+            GridRoadBuilderExecutor.UndoLastAsync(_undoHistory, released =>
+            {
+                EnqueueMainThread(() =>
+                {
+                    _collisionChecker.RefreshSnapshot();
+                    RecomputePreview();
+                    _feedbackMessage = released > 0
+                        ? "已撤销上次建造 (" + released + " 项，已退款)"
+                        : "无可撤销项目";
+                    _feedbackIsError = false;
+                    if (GridSettingsPanel.Instance != null)
+                    {
+                        GridSettingsPanel.Instance.RefreshControls();
+                    }
+                    UpdatePanelStatus();
+                });
+            });
+        }
+
+        protected override void OnToolUpdate()
+        {
+            base.OnToolUpdate();
+            DrainMainThreadActions();
+
+            if (!IsMouseOverWorld())
+            {
+                return;
+            }
+
+            Vec2 hitXZ;
+            if (!TryGetTerrainPoint(out hitXZ))
+            {
+                return;
+            }
+
+            _cursorSnappedToRoad = false;
+            if (ModSettings.AutoConnectRoads.value &&
+                (_stateMachine.Stage == GridDrawStage.Idle || _stateMachine.Stage == GridDrawStage.SelectingLength))
+            {
+                Vec2 snappedXZ;
+                if (_collisionChecker.TrySnapCursorToExistingRoad(hitXZ, out snappedXZ))
+                {
+                    hitXZ = snappedXZ;
+                    _cursorSnappedToRoad = true;
+                }
+            }
+
+            float angleSnap = _cursorSnappedToRoad ? 0f : GetAngleSnapDegrees();
+            _stateMachine.UpdateHover(hitXZ, angleSnap);
+
+            if (_stateMachine.Stage == GridDrawStage.SelectingWidth)
+            {
+                RecomputePreview();
+            }
+
+            UpdatePanelStatus();
+        }
+
+        protected override void OnToolGUI(Event e)
+        {
+            base.OnToolGUI(e);
+
+            if (e == null)
+            {
+                return;
+            }
+
+            if (e.type == EventType.keyDown)
+            {
+                if (e.keyCode == KeyCode.Escape)
+                {
+                    if (_stateMachine.Stage != GridDrawStage.Idle)
+                    {
+                        ResetDrawing();
+                    }
+                    else
+                    {
+                        DeactivateTool();
+                    }
+                    e.Use();
+                    return;
+                }
+
+                if (e.keyCode == KeyCode.Z && (e.control || e.command))
+                {
+                    TriggerUndo();
+                    e.Use();
+                    return;
+                }
+            }
+
+            if (!IsMouseOverWorld() || e.type != EventType.mouseDown)
+            {
+                return;
+            }
+
+            if (e.button == 0)
+            {
+                Vec2 hitXZ;
+                if (!TryGetTerrainPoint(out hitXZ))
+                {
+                    return;
+                }
+
+                bool snapped = false;
+                if (ModSettings.AutoConnectRoads.value &&
+                    (_stateMachine.Stage == GridDrawStage.Idle || _stateMachine.Stage == GridDrawStage.SelectingLength))
+                {
+                    Vec2 snappedXZ;
+                    if (_collisionChecker.TrySnapCursorToExistingRoad(hitXZ, out snappedXZ))
+                    {
+                        hitXZ = snappedXZ;
+                        snapped = true;
+                    }
+                }
+
+                float angleSnap = snapped ? 0f : GetAngleSnapDegrees();
+                PrimaryClickOutcome outcome = _stateMachine.HandlePrimaryClick(hitXZ, angleSnap);
+
+                if (outcome == PrimaryClickOutcome.LockedA || outcome == PrimaryClickOutcome.LockedB)
+                {
+                    _feedbackMessage = null;
+                    _feedbackIsError = false;
+                    RecomputePreview();
+                    UpdatePanelStatus();
+                }
+                else if (outcome == PrimaryClickOutcome.CommitBuild)
+                {
+                    TryCommitBuild();
+                }
+
+                e.Use();
+            }
+            else if (e.button == 1)
+            {
+                if (_stateMachine.HandleSecondaryClick())
+                {
+                    _currentPlan = null;
+                    _currentValidation = null;
+                    _feedbackMessage = null;
+                    _feedbackIsError = false;
+                    UpdatePanelStatus();
+                    e.Use();
+                }
+            }
+        }
+
+        public override void RenderOverlay(RenderManager.CameraInfo cameraInfo)
+        {
+            base.RenderOverlay(cameraInfo);
+
+            OverlayEffect overlay = Singleton<RenderManager>.instance != null
+                ? Singleton<RenderManager>.instance.OverlayEffect
+                : null;
+            if (overlay == null)
+            {
+                return;
+            }
+
+            TerrainManager tm = Singleton<TerrainManager>.instance;
+            Color accentColor = new Color(0.25f, 0.85f, 1f, 0.85f);
+            Color perimeterColor = new Color(0.12f, 0.95f, 0.68f, 0.84f);
+            Color interiorColor = new Color(0.22f, 0.88f, 0.42f, 0.74f);
+            Color elevatedColor = new Color(0.35f, 0.65f, 1f, 0.86f);
+            Color reuseColor = new Color(0.35f, 0.9f, 1f, 0.45f);
+            Color connectorColor = new Color(1f, 0.78f, 0.2f, 0.9f);
+            Color errorColor = new Color(1f, 0.25f, 0.25f, 0.85f);
+
+            if (_stateMachine.Stage == GridDrawStage.Idle)
+            {
+                if (IsMouseOverWorld())
+                {
+                    DrawCircleXZ(
+                        overlay,
+                        tm,
+                        cameraInfo,
+                        _stateMachine.HoverPoint,
+                        _cursorSnappedToRoad ? 12f : 8f,
+                        _cursorSnappedToRoad ? connectorColor : accentColor);
+                }
+                return;
+            }
+
+            DrawCircleXZ(overlay, tm, cameraInfo, _stateMachine.PointA, 10f, accentColor);
+
+            if (_stateMachine.Stage == GridDrawStage.SelectingLength)
+            {
+                Vec2 b = _stateMachine.HoverPoint;
+                DrawCircleXZ(
+                    overlay,
+                    tm,
+                    cameraInfo,
+                    b,
+                    _cursorSnappedToRoad ? 12f : 10f,
+                    _cursorSnappedToRoad ? connectorColor : accentColor);
+                DrawLineXZ(overlay, tm, cameraInfo, _stateMachine.PointA, b, 4f, accentColor);
+
+                Vec2 delta = b - _stateMachine.PointA;
+                float len = delta.Length;
+                if (len >= GridSpec.MinDragLengthMeters)
+                {
+                    Vec2 dir = delta / len;
+                    float spacingXMeters = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value) * GridSpec.CellSizeMeters;
+                    for (float d = spacingXMeters; d < len - GridSpec.MinDragLengthMeters; d += spacingXMeters)
+                    {
+                        Vec2 tick = _stateMachine.PointA + dir * d;
+                        DrawCircleXZ(overlay, tm, cameraInfo, tick, 4.5f, interiorColor);
+                    }
+                }
+                return;
+            }
+
+            if (_stateMachine.Stage == GridDrawStage.SelectingWidth && _currentPlan != null && _currentPlan.IsValid)
+            {
+                NetInfo perimRoad = _catalog.PerimeterRoad;
+                NetInfo interRoad = _catalog.InteriorRoad ?? perimRoad;
+                float perimWidth = perimRoad != null ? perimRoad.m_halfWidth * 2f : GridSpec.DefaultRoadHalfWidthMeters * 2f;
+                float interWidth = interRoad != null ? interRoad.m_halfWidth * 2f : GridSpec.DefaultRoadHalfWidthMeters * 2f;
+
+                for (int i = 0; i < _currentPlan.Segments.Count; i++)
+                {
+                    GridSegment seg = _currentPlan.Segments[i];
+                    Vec2 p0 = GetNodeXZ(seg.StartNodeIndex);
+                    Vec2 p1 = GetNodeXZ(seg.EndNodeIndex);
+                    float h0 = GetNodeHeight(seg.StartNodeIndex, tm, p0);
+                    float h1 = GetNodeHeight(seg.EndNodeIndex, tm, p1);
+
+                    bool reuseExisting = _currentValidation != null &&
+                                         _currentValidation.SegmentReuseExisting != null &&
+                                         i < _currentValidation.SegmentReuseExisting.Length &&
+                                         _currentValidation.SegmentReuseExisting[i];
+
+                    bool hasConflict = _currentValidation != null &&
+                                       _currentValidation.SegmentFlags != null &&
+                                       i < _currentValidation.SegmentFlags.Length &&
+                                       _currentValidation.SegmentFlags[i] != SegmentCollisionFlags.None;
+
+                    SegmentElevationMode elev = _currentValidation != null &&
+                                                _currentValidation.SegmentElevations != null &&
+                                                i < _currentValidation.SegmentElevations.Length
+                        ? _currentValidation.SegmentElevations[i]
+                        : SegmentElevationMode.Ground;
+
+                    Color segColor;
+                    if (reuseExisting)
+                    {
+                        segColor = reuseColor;
+                    }
+                    else if (hasConflict)
+                    {
+                        segColor = errorColor;
+                    }
+                    else if (elev != SegmentElevationMode.Ground)
+                    {
+                        segColor = elevatedColor;
+                    }
+                    else
+                    {
+                        segColor = seg.IsPerimeter ? perimeterColor : interiorColor;
+                    }
+
+                    float segWidth = seg.IsPerimeter ? perimWidth : interWidth;
+                    DrawLine3D(
+                        overlay,
+                        cameraInfo,
+                        new Vector3(p0.X, h0, p0.Z),
+                        new Vector3(p1.X, h1, p1.Z),
+                        segWidth,
+                        segColor);
+                }
+
+                // Draw auto-connector previews in amber
+                if (_currentValidation != null && _currentValidation.AutoConnectors.Count > 0)
+                {
+                    for (int i = 0; i < _currentValidation.AutoConnectors.Count; i++)
+                    {
+                        ConnectorLink link = _currentValidation.AutoConnectors[i];
+                        Vec2 pA = GetNodeXZ(link.GridNodeIndex);
+                        float hA = GetNodeHeight(link.GridNodeIndex, tm, pA);
+                        Vector3 vA = new Vector3(pA.X, hA, pA.Z);
+                        Vector3 vB = new Vector3(link.ExistingPosition.X, link.ExistingHeight, link.ExistingPosition.Z);
+                        DrawLine3D(overlay, cameraInfo, vA, vB, perimWidth * 0.85f, connectorColor);
+                        DrawCircleXZ(overlay, tm, cameraInfo, link.ExistingPosition, 10f, connectorColor);
+                    }
+                }
+
+                for (int i = 0; i < _currentPlan.Nodes.Count; i++)
+                {
+                    GridNode node = _currentPlan.Nodes[i];
+                    Vec2 nodeXZ = GetNodeXZ(i);
+                    bool isAttached = _currentValidation != null &&
+                                      ((_currentValidation.SnappedNodeIds != null &&
+                                        i < _currentValidation.SnappedNodeIds.Length &&
+                                        _currentValidation.SnappedNodeIds[i] != 0) ||
+                                       (_currentValidation.SplitTargetSegmentIds != null &&
+                                        i < _currentValidation.SplitTargetSegmentIds.Length &&
+                                        _currentValidation.SplitTargetSegmentIds[i] != 0));
+
+                    if (isAttached)
+                    {
+                        DrawCircleXZ(overlay, tm, cameraInfo, nodeXZ, 12f, connectorColor);
+                    }
+                    else if (node.IsIntersection)
+                    {
+                        DrawCircleXZ(overlay, tm, cameraInfo, nodeXZ, interWidth * 0.65f, accentColor);
+                    }
+                }
+
+                DrawCircleXZ(overlay, tm, cameraInfo, _currentPlan.CornerA, 10f, accentColor);
+                DrawCircleXZ(overlay, tm, cameraInfo, _currentPlan.CornerB, 10f, accentColor);
+                DrawCircleXZ(overlay, tm, cameraInfo, _currentPlan.CornerC, 10f, accentColor);
+                DrawCircleXZ(overlay, tm, cameraInfo, _currentPlan.CornerD, 10f, accentColor);
+            }
+        }
+
+        private void TryCommitBuild()
+        {
+            if (_isBuilding)
+            {
+                return;
+            }
+
+            NetInfo perimRoad = _catalog.PerimeterRoad;
+            NetInfo interRoad = _catalog.InteriorRoad ?? perimRoad;
+            if (perimRoad == null)
+            {
+                _feedbackMessage = "未找到可用的地面道路预设 / No road prefab found";
+                _feedbackIsError = true;
+                UpdatePanelStatus();
+                return;
+            }
+
+            _collisionChecker.RefreshSnapshot();
+            RecomputePreview();
+
+            if (_currentPlan == null || !_currentPlan.IsValid)
+            {
+                _feedbackMessage = _currentPlan != null ? _currentPlan.InvalidReason : "无效网格";
+                _feedbackIsError = true;
+                UpdatePanelStatus();
+                return;
+            }
+
+            if (_currentValidation != null && !_currentValidation.CanAfford)
+            {
+                _feedbackMessage = string.Format("资金不足，需要 ₡{0:N0}", _currentValidation.EstimatedCost / 100);
+                _feedbackIsError = true;
+                UpdatePanelStatus();
+                return;
+            }
+
+            bool blockOnCollision = ModSettings.BlockOnCollision.value;
+            if (blockOnCollision && _currentValidation != null && _currentValidation.HasConflicts)
+            {
+                _feedbackMessage = "存在碰撞，已阻止建造: " + _currentValidation.SummaryText;
+                _feedbackIsError = true;
+                UpdatePanelStatus();
+                return;
+            }
+
+            _isBuilding = true;
+            GridPlan planToBuild = _currentPlan;
+            GridValidationResult validationToUse = _currentValidation;
+            GridZoneMode zoneMode = GridAutomation.ClampZoneMode(ModSettings.AutoZoneMode.value);
+            bool skipConflicting = !blockOnCollision;
+
+            _stateMachine.Reset();
+            _currentPlan = null;
+            _currentValidation = null;
+            _feedbackMessage = "正在建造网格道路...";
+            _feedbackIsError = false;
+            UpdatePanelStatus();
+
+            GridRoadBuilderExecutor.BuildGridAsync(
+                planToBuild,
+                validationToUse,
+                perimRoad,
+                interRoad,
+                zoneMode,
+                skipConflicting,
+                _undoHistory,
+                (success, msg) =>
+                {
+                    EnqueueMainThread(() =>
+                    {
+                        _isBuilding = false;
+                        _collisionChecker.RefreshSnapshot();
+                        _feedbackMessage = msg;
+                        _feedbackIsError = !success;
+                        if (GridSettingsPanel.Instance != null)
+                        {
+                            GridSettingsPanel.Instance.RefreshControls();
+                        }
+                        UpdatePanelStatus();
+                    });
+                });
+        }
+
+        private void RecomputePreview()
+        {
+            if (_stateMachine.Stage != GridDrawStage.SelectingWidth)
+            {
+                _currentPlan = null;
+                _currentValidation = null;
+                return;
+            }
+
+            NetInfo perimRoad = _catalog.PerimeterRoad;
+            NetInfo interRoad = _catalog.InteriorRoad ?? perimRoad;
+            GridSpec spec = new GridSpec
+            {
+                OriginA = _stateMachine.PointA,
+                LengthPointB = _stateMachine.PointB,
+                WidthPointC = _stateMachine.HoverPoint,
+                SpacingXCells = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value),
+                SpacingZCells = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value),
+                IncludePerimeter = ModSettings.IncludePerimeter.value,
+                RoadHalfWidthMeters = interRoad != null ? interRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters,
+                AngleSnapDegrees = 0f
+            };
+
+            _currentPlan = GridLayoutCalculator.Calculate(spec);
+            _currentValidation = _currentPlan.IsValid
+                ? _collisionChecker.Validate(
+                    _currentPlan,
+                    perimRoad,
+                    interRoad,
+                    ModSettings.TerrainAdaptation.value,
+                    ModSettings.AutoConnectRoads.value)
+                : null;
+        }
+
+        private void UpdatePanelStatus()
+        {
+            if (GridSettingsPanel.Instance != null)
+            {
+                GridSettingsPanel.Instance.UpdateLiveStatus(
+                    _stateMachine.Stage,
+                    _currentPlan,
+                    _currentValidation,
+                    _feedbackMessage,
+                    _feedbackIsError);
+            }
+        }
+
+        private bool IsMouseOverWorld()
+        {
+            if (!Cursor.visible || Camera.main == null)
+            {
+                return false;
+            }
+
+            if (UIView.HasModalInput() || UIView.IsInsideUI())
+            {
+                return false;
+            }
+
+            if (UIInput.hoveredComponent != null && UIInput.hoveredComponent.isInteractive)
+            {
+                return false;
+            }
+
+            if (GridSettingsPanel.Instance != null &&
+                GridSettingsPanel.Instance.isVisible &&
+                GridSettingsPanel.Instance.containsMouse)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        private bool TryGetTerrainPoint(out Vec2 worldXZ)
+        {
+            Camera cam = Camera.main;
+            if (cam == null)
+            {
+                worldXZ = Vec2.Zero;
+                return false;
+            }
+
+            Ray mouseRay = cam.ScreenPointToRay(Input.mousePosition);
+            RaycastInput input = new RaycastInput(mouseRay, cam.farClipPlane)
+            {
+                m_ignoreTerrain = false
+            };
+
+            RaycastOutput output;
+            if (!RayCast(input, out output))
+            {
+                worldXZ = Vec2.Zero;
+                return false;
+            }
+
+            worldXZ = new Vec2(output.m_hitPos.x, output.m_hitPos.z);
+            return true;
+        }
+
+        private static float GetAngleSnapDegrees()
+        {
+            return (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) ? 15f : 0f;
+        }
+
+        private Vec2 GetNodeXZ(int nodeIndex)
+        {
+            if (_currentValidation != null &&
+                _currentValidation.SnappedPositions != null &&
+                nodeIndex >= 0 &&
+                nodeIndex < _currentValidation.SnappedPositions.Length)
+            {
+                return _currentValidation.SnappedPositions[nodeIndex];
+            }
+
+            return _currentPlan.Nodes[nodeIndex].Position;
+        }
+
+        private float GetNodeHeight(int nodeIndex, TerrainManager tm, Vec2 xz)
+        {
+            if (_currentValidation != null &&
+                _currentValidation.NodeHeights != null &&
+                nodeIndex >= 0 &&
+                nodeIndex < _currentValidation.NodeHeights.Length)
+            {
+                return _currentValidation.NodeHeights[nodeIndex];
+            }
+
+            return tm != null ? tm.SampleRawHeightSmooth(new Vector3(xz.X, 0f, xz.Z)) : 0f;
+        }
+
+        private static void DrawCircleXZ(
+            OverlayEffect overlay,
+            TerrainManager tm,
+            RenderManager.CameraInfo cameraInfo,
+            Vec2 xz,
+            float size,
+            Color color)
+        {
+            Vector3 pos = new Vector3(xz.X, 0f, xz.Z);
+            pos.y = tm != null ? tm.SampleRawHeightSmooth(pos) : 0f;
+
+            Singleton<ToolManager>.instance.m_drawCallData.m_overlayCalls++;
+            overlay.DrawCircle(
+                cameraInfo: cameraInfo,
+                color: color,
+                center: pos,
+                size: size,
+                minY: pos.y - 10f,
+                maxY: pos.y + 10f,
+                renderLimits: false,
+                alphaBlend: true);
+        }
+
+        private static void DrawLineXZ(
+            OverlayEffect overlay,
+            TerrainManager tm,
+            RenderManager.CameraInfo cameraInfo,
+            Vec2 a,
+            Vec2 b,
+            float width,
+            Color color)
+        {
+            float ya = tm != null ? tm.SampleRawHeightSmooth(new Vector3(a.X, 0f, a.Z)) : 0f;
+            float yb = tm != null ? tm.SampleRawHeightSmooth(new Vector3(b.X, 0f, b.Z)) : 0f;
+            DrawLine3D(overlay, cameraInfo, new Vector3(a.X, ya, a.Z), new Vector3(b.X, yb, b.Z), width, color);
+        }
+
+        private static void DrawLine3D(
+            OverlayEffect overlay,
+            RenderManager.CameraInfo cameraInfo,
+            Vector3 p0,
+            Vector3 p1,
+            float width,
+            Color color)
+        {
+            Bezier3 bezier = new Bezier3
+            {
+                a = p0,
+                b = Vector3.Lerp(p0, p1, 1f / 3f),
+                c = Vector3.Lerp(p0, p1, 2f / 3f),
+                d = p1
+            };
+
+            float minY = Mathf.Min(p0.y, p1.y) - 10f;
+            float maxY = Mathf.Max(p0.y, p1.y) + 10f;
+
+            Singleton<ToolManager>.instance.m_drawCallData.m_overlayCalls++;
+            overlay.DrawBezier(
+                cameraInfo: cameraInfo,
+                color: color,
+                bezier: bezier,
+                size: width,
+                cutStart: 0f,
+                cutEnd: 0f,
+                minY: minY,
+                maxY: maxY,
+                renderLimits: false,
+                alphaBlend: true);
+        }
+
+        private void EnqueueMainThread(Action action)
+        {
+            if (action == null)
+            {
+                return;
+            }
+
+            lock (_actionLock)
+            {
+                _mainThreadActions.Enqueue(action);
+            }
+        }
+
+        private void DrainMainThreadActions()
+        {
+            while (true)
+            {
+                Action next = null;
+                lock (_actionLock)
+                {
+                    if (_mainThreadActions.Count > 0)
+                    {
+                        next = _mainThreadActions.Dequeue();
+                    }
+                }
+
+                if (next == null)
+                {
+                    break;
+                }
+
+                next();
+            }
+        }
+    }
+}

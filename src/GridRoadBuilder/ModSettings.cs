@@ -1,0 +1,106 @@
+using ColossalFramework;
+using GridRoadBuilder.Core;
+using UnityEngine;
+
+namespace GridRoadBuilder
+{
+    /// <summary>
+    /// Persistent user settings backed by Colossal Order's GameSettings store.
+    /// </summary>
+    public static class ModSettings
+    {
+        public const string SettingsFileName = "GridRoadBuilder";
+
+        static ModSettings()
+        {
+            if (GameSettings.FindSettingsFileByName(SettingsFileName) == null)
+            {
+                GameSettings.AddSettingsFile(new SettingsFile[]
+                {
+                    new SettingsFile { fileName = SettingsFileName }
+                });
+            }
+        }
+
+        public static readonly SavedInputKey ActivationHotkey = new SavedInputKey(
+            "GridRoadBuilder_ActivationHotkey",
+            SettingsFileName,
+            KeyCode.G,
+            true,
+            true,
+            false,
+            true);
+
+        public static readonly SavedInt SpacingXCells = new SavedInt(
+            "GridRoadBuilder_SpacingXCells",
+            SettingsFileName,
+            GridSpec.DefaultSpacingXCells,
+            true);
+
+        public static readonly SavedInt SpacingZCells = new SavedInt(
+            "GridRoadBuilder_SpacingZCells",
+            SettingsFileName,
+            GridSpec.DefaultSpacingZCells,
+            true);
+
+        public static readonly SavedBool IncludePerimeter = new SavedBool(
+            "GridRoadBuilder_IncludePerimeter",
+            SettingsFileName,
+            true,
+            true);
+
+        public static readonly SavedBool BlockOnCollision = new SavedBool(
+            "GridRoadBuilder_BlockOnCollision",
+            SettingsFileName,
+            true,
+            true);
+
+        public static readonly SavedString PerimeterRoadName = new SavedString(
+            "GridRoadBuilder_PerimeterRoadName",
+            SettingsFileName,
+            string.Empty,
+            true);
+
+        public static readonly SavedString InteriorRoadName = new SavedString(
+            "GridRoadBuilder_InteriorRoadName",
+            SettingsFileName,
+            string.Empty,
+            true);
+
+        public static readonly SavedBool AutoOptimalSpacing = new SavedBool(
+            "GridRoadBuilder_AutoOptimalSpacing",
+            SettingsFileName,
+            true,
+            true);
+
+        public static readonly SavedBool AutoConnectRoads = new SavedBool(
+            "GridRoadBuilder_AutoConnectRoads",
+            SettingsFileName,
+            true,
+            true);
+
+        public static readonly SavedBool TerrainAdaptation = new SavedBool(
+            "GridRoadBuilder_TerrainAdaptation",
+            SettingsFileName,
+            true,
+            true);
+
+        public static readonly SavedInt AutoZoneMode = new SavedInt(
+            "GridRoadBuilder_AutoZoneMode",
+            SettingsFileName,
+            (int)GridZoneMode.None,
+            true);
+
+        public static readonly SavedFloat PanelPosX = new SavedFloat(
+            "GridRoadBuilder_PanelPosX",
+            SettingsFileName,
+            -1f,
+            true);
+
+        public static readonly SavedFloat PanelPosY = new SavedFloat(
+            "GridRoadBuilder_PanelPosY",
+            SettingsFileName,
+            -1f,
+            true);
+    }
+}

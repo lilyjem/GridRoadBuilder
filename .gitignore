@@ -1,0 +1,19 @@
+# Game assemblies (copied locally by developer, never commit)
+libs/*.dll
+libs/*.pdb
+libs/*.mdb
+
+# Build outputs
+bin/
+obj/
+dist/
+**/bin/
+**/obj/
+
+# IDE / OS files
+.vs/
+.idea/
+.DS_Store
+*.user
+*.suo
+*.DotSettings.user

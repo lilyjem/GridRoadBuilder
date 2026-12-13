@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>GridRoadBuilder</AssemblyName>
+    <RootNamespace>GridRoadBuilder</RootNamespace>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+    <ManagedDllDir>$(MSBuildThisFileDirectory)../../libs</ManagedDllDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35" Version="1.0.3">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="UnifiedUILib" Version="2.2.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(ManagedDllDir)/Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="ColossalManaged">
+      <HintPath>$(ManagedDllDir)/ColossalManaged.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="ICities">
+      <HintPath>$(ManagedDllDir)/ICities.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>$(ManagedDllDir)/UnityEngine.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI" Condition="Exists('$(ManagedDllDir)/UnityEngine.UI.dll')">
+      <HintPath>$(ManagedDllDir)/UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <Target Name="CheckGameAssemblies" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <_MissingGameDll Include="Assembly-CSharp.dll" Condition="!Exists('$(ManagedDllDir)/Assembly-CSharp.dll')" />
+      <_MissingGameDll Include="ColossalManaged.dll" Condition="!Exists('$(ManagedDllDir)/ColossalManaged.dll')" />
+      <_MissingGameDll Include="ICities.dll" Condition="!Exists('$(ManagedDllDir)/ICities.dll')" />
+      <_MissingGameDll Include="UnityEngine.dll" Condition="!Exists('$(ManagedDllDir)/UnityEngine.dll')" />
+    </ItemGroup>
+    <Error Condition="'@(_MissingGameDll)' != ''"
+           Text="Missing Cities: Skylines assemblies in '$(ManagedDllDir)': @(_MissingGameDll, ', '). Copy them from Cities_Skylines/Cities_Data/Managed/ as described in libs/README.md." />
+  </Target>
+
+</Project>

@@ -1,0 +1,172 @@
+using System;
+using GridRoadBuilder.Core;
+using GridRoadBuilder.Tool;
+using ICities;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace GridRoadBuilder
+{
+    /// <summary>
+    /// Entry point for the Cities: Skylines Grid Road Builder mod.
+    /// </summary>
+    public sealed class GridRoadBuilderMod : IUserMod
+    {
+        public const string ModVersion = "0.2.0";
+
+        public string Name
+        {
+            get { return "Grid Road Builder"; }
+        }
+
+        public string Description
+        {
+            get
+            {
+                return "3-point rotated road grid builder with auto-connect, auto-zoning, arterial/interior roads, cost calculation, and terrain adaptation (v" +
+                       ModVersion + ").";
+            }
+        }
+
+        public void OnEnabled()
+        {
+            try
+            {
+                string scene = SceneManager.GetActiveScene().name;
+                if (scene != "IntroScreen" && scene != "Startup" && ToolsModifierControl.toolController != null)
+                {
+                    GridRoadTool.Create();
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[GridRoadBuilder] OnEnabled warning: " + ex.Message);
+            }
+        }
+
+        public void OnDisabled()
+        {
+            try
+            {
+                GridRoadTool.DestroyInstance();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[GridRoadBuilder] OnDisabled warning: " + ex.Message);
+            }
+        }
+
+        public void OnSettingsUI(UIHelperBase helper)
+        {
+            UIHelperBase group = helper.AddGroup("Grid Road Builder v" + ModVersion);
+
+            int initialX = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value);
+            group.AddSlider(
+                "默认横向间距 / Default X Spacing (" + initialX + " cells)",
+                GridSpec.MinSpacingCells,
+                GridSpec.MaxSpacingCells,
+                1f,
+                initialX,
+                val =>
+                {
+                    int clamped = GridSpec.ClampSpacing(Mathf.RoundToInt(val));
+                    ModSettings.SpacingXCells.value = clamped;
+                    if (GridRoadTool.Instance != null)
+                    {
+                        GridRoadTool.Instance.SyncPanelFromSettings();
+                    }
+                });
+
+            int initialZ = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value);
+            group.AddSlider(
+                "默认纵向间距 / Default Z Spacing (" + initialZ + " cells)",
+                GridSpec.MinSpacingCells,
+                GridSpec.MaxSpacingCells,
+                1f,
+                initialZ,
+                val =>
+                {
+                    int clamped = GridSpec.ClampSpacing(Mathf.RoundToInt(val));
+                    ModSettings.SpacingZCells.value = clamped;
+                    if (GridRoadTool.Instance != null)
+                    {
+                        GridRoadTool.Instance.SyncPanelFromSettings();
+                    }
+                });
+
+            group.AddCheckbox(
+                "默认包含外围道路 / Include Perimeter Roads",
+                ModSettings.IncludePerimeter.value,
+                isChecked =>
+                {
+                    ModSettings.IncludePerimeter.value = isChecked;
+                    if (GridRoadTool.Instance != null)
+                    {
+                        GridRoadTool.Instance.SyncPanelFromSettings();
+                    }
+                });
+
+            group.AddCheckbox(
+                "自动计算最佳分区间距 / Auto Optimal Zoning Spacing",
+                ModSettings.AutoOptimalSpacing.value,
+                isChecked =>
+                {
+                    ModSettings.AutoOptimalSpacing.value = isChecked;
+                    if (GridRoadTool.Instance != null)
+                    {
+                        GridRoadTool.Instance.ApplyOptimalSpacingIfEnabled();
+                        GridRoadTool.Instance.SyncPanelFromSettings();
+                    }
+                });
+
+            group.AddCheckbox(
+                "自动连接已有道路 / Auto-Connect Existing Roads",
+                ModSettings.AutoConnectRoads.value,
+                isChecked =>
+                {
+                    ModSettings.AutoConnectRoads.value = isChecked;
+                    if (GridRoadTool.Instance != null)
+                    {
+                        GridRoadTool.Instance.SyncPanelFromSettings();
+                    }
+                });
+
+            group.AddCheckbox(
+                "地形适配（坡度平滑与自动桥梁/高架） / Terrain Adaptation",
+                ModSettings.TerrainAdaptation.value,
+                isChecked =>
+                {
+                    ModSettings.TerrainAdaptation.value = isChecked;
+                    if (GridRoadTool.Instance != null)
+                    {
+                        GridRoadTool.Instance.SyncPanelFromSettings();
+                    }
+                });
+
+            group.AddCheckbox(
+                "检测到碰撞时阻止建造 / Block Placement on Collision",
+                ModSettings.BlockOnCollision.value,
+                isChecked =>
+                {
+                    ModSettings.BlockOnCollision.value = isChecked;
+                    if (GridRoadTool.Instance != null)
+                    {
+                        GridRoadTool.Instance.SyncPanelFromSettings();
+                    }
+                });
+
+            group.AddButton(
+                "重置悬浮面板位置 / Reset Panel Position",
+                () =>
+                {
+                    ModSettings.PanelPosX.value = -1f;
+                    ModSettings.PanelPosY.value = -1f;
+                });
+
+            group.AddSpace(6);
+            group.AddButton(
+                "默认快捷键 / Hotkey: Ctrl+Shift+G (可在 UnifiedUI 中修改)",
+                () => { });
+        }
+    }
+}

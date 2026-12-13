@@ -1,0 +1,644 @@
+using System;
+using System.Collections.Generic;
+using ColossalFramework;
+using GridRoadBuilder.Core;
+using UnityEngine;
+
+namespace GridRoadBuilder.Game
+{
+    public sealed class GridValidationResult
+    {
+        public SegmentCollisionFlags[] SegmentFlags;
+        public SegmentElevationMode[] SegmentElevations;
+        public bool[] SegmentReuseExisting;
+        public float[] RawTerrainHeights;
+        public float[] NodeHeights;
+        public ushort[] SnappedNodeIds;
+        public ushort[] SplitTargetSegmentIds;
+        public Vec2[] SnappedPositions;
+        public readonly List<ConnectorLink> AutoConnectors = new List<ConnectorLink>();
+        public int ConflictCount;
+        public int ElevatedSegmentCount;
+        public int BridgeSegmentCount;
+        public int SnappedNodeCount;
+        public int SplitJunctionCount;
+        public int ReusedSegmentCount;
+        public int EstimatedCost;
+        public bool CanAfford = true;
+        public string SummaryText = string.Empty;
+
+        public bool HasConflicts
+        {
+            get { return ConflictCount > 0; }
+        }
+    }
+
+    /// <summary>
+    /// Pre-build collision, terrain adaptation, auto-connect, continuous road reuse, and cost validator backed by CS1 managers.
+    /// </summary>
+    public sealed class GridCollisionChecker
+    {
+        private const float MaxSlopeRatio = 0.25f;
+        private const float TargetAdaptedSlopeRatio = 0.18f;
+
+        private struct AreaRect
+        {
+            public float MinX;
+            public float MinZ;
+            public float MaxX;
+            public float MaxZ;
+
+            public bool Contains(Vec2 p)
+            {
+                return p.X >= MinX && p.X <= MaxX && p.Z >= MinZ && p.Z <= MaxZ;
+            }
+        }
+
+        private readonly ObstacleSpatialIndex _spatialIndex = new ObstacleSpatialIndex();
+        private readonly List<AreaRect> _unlockedAreas = new List<AreaRect>();
+        private readonly List<ExistingRoadNode> _existingRoadNodes = new List<ExistingRoadNode>();
+        private readonly List<ExistingRoadSegment> _existingRoadSegments = new List<ExistingRoadSegment>();
+
+        public void RefreshSnapshot()
+        {
+            _spatialIndex.Clear();
+            _unlockedAreas.Clear();
+            _existingRoadNodes.Clear();
+            _existingRoadSegments.Clear();
+
+            NetManager nm = Singleton<NetManager>.instance;
+            if (nm != null)
+            {
+                HashSet<ushort> seenRoadNodes = new HashSet<ushort>();
+
+                for (ushort s = 1; s < nm.m_segments.m_size; s++)
+                {
+                    NetSegment seg = nm.m_segments.m_buffer[s];
+                    if ((seg.m_flags & NetSegment.Flags.Created) == 0)
+                    {
+                        continue;
+                    }
+
+                    if (seg.Info == null || seg.Info.m_class == null)
+                    {
+                        continue;
+                    }
+
+                    if (seg.Info.m_class.m_service != ItemClass.Service.Road)
+                    {
+                        continue;
+                    }
+
+                    ushort startId = seg.m_startNode;
+                    ushort endId = seg.m_endNode;
+                    if (startId == 0 || endId == 0)
+                    {
+                        continue;
+                    }
+
+                    NetNode startNode = nm.m_nodes.m_buffer[startId];
+                    NetNode endNode = nm.m_nodes.m_buffer[endId];
+                    bool bothUnderground =
+                        (startNode.m_flags & NetNode.Flags.Underground) != 0 &&
+                        (endNode.m_flags & NetNode.Flags.Underground) != 0;
+                    if (bothUnderground)
+                    {
+                        continue;
+                    }
+
+                    Vec2 p0 = new Vec2(startNode.m_position.x, startNode.m_position.z);
+                    Vec2 p1 = new Vec2(endNode.m_position.x, endNode.m_position.z);
+                    _spatialIndex.AddRoadSegment(p0, p1, seg.Info.m_halfWidth);
+                    _existingRoadSegments.Add(new ExistingRoadSegment
+                    {
+                        SegmentId = s,
+                        StartPos = p0,
+                        EndPos = p1,
+                        StartHeight = startNode.m_position.y,
+                        EndHeight = endNode.m_position.y,
+                        HalfWidth = seg.Info.m_halfWidth
+                    });
+
+                    if ((startNode.m_flags & NetNode.Flags.Underground) == 0 && seenRoadNodes.Add(startId))
+                    {
+                        _existingRoadNodes.Add(new ExistingRoadNode
+                        {
+                            NodeId = startId,
+                            Position = p0,
+                            Height = startNode.m_position.y,
+                            HalfWidth = seg.Info.m_halfWidth
+                        });
+                    }
+
+                    if ((endNode.m_flags & NetNode.Flags.Underground) == 0 && seenRoadNodes.Add(endId))
+                    {
+                        _existingRoadNodes.Add(new ExistingRoadNode
+                        {
+                            NodeId = endId,
+                            Position = p1,
+                            Height = endNode.m_position.y,
+                            HalfWidth = seg.Info.m_halfWidth
+                        });
+                    }
+                }
+            }
+
+            BuildingManager bm = Singleton<BuildingManager>.instance;
+            if (bm != null)
+            {
+                for (ushort b = 1; b < bm.m_buildings.m_size; b++)
+                {
+                    Building building = bm.m_buildings.m_buffer[b];
+                    if ((building.m_flags & Building.Flags.Created) == 0 || building.Info == null)
+                    {
+                        continue;
+                    }
+
+                    float radius = Math.Max(building.Info.m_cellWidth, building.Info.m_cellLength) * 4f;
+                    Vec2 center = new Vec2(building.m_position.x, building.m_position.z);
+                    _spatialIndex.AddBuilding(center, radius);
+                }
+            }
+
+            GameAreaManager gam = Singleton<GameAreaManager>.instance;
+            if (gam != null)
+            {
+                for (int z = 0; z < 5; z++)
+                {
+                    for (int x = 0; x < 5; x++)
+                    {
+                        if (!gam.IsUnlocked(x, z))
+                        {
+                            continue;
+                        }
+
+                        float minX, minZ, maxX, maxZ;
+                        gam.GetAreaBounds(x, z, out minX, out minZ, out maxX, out maxZ);
+                        _unlockedAreas.Add(new AreaRect
+                        {
+                            MinX = minX,
+                            MinZ = minZ,
+                            MaxX = maxX,
+                            MaxZ = maxZ
+                        });
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Snaps cursor world XZ to the nearest existing road node or road centerline so the user can drag a new grid directly off an existing road.
+        /// </summary>
+        public bool TrySnapCursorToExistingRoad(Vec2 rawXZ, out Vec2 snappedXZ)
+        {
+            int nodeIdx = GridAutomation.FindNearestExistingNode(
+                rawXZ,
+                _existingRoadNodes,
+                0f,
+                GridAutomation.DefaultSnapNodeRadiusMeters);
+            if (nodeIdx >= 0)
+            {
+                snappedXZ = _existingRoadNodes[nodeIdx].Position;
+                return true;
+            }
+
+            Vec2 proj;
+            float projH;
+            float t;
+            int segIdx = GridAutomation.FindClosestSegmentPoint(
+                rawXZ,
+                _existingRoadSegments,
+                4f,
+                out proj,
+                out projH,
+                out t);
+            if (segIdx >= 0)
+            {
+                snappedXZ = proj;
+                return true;
+            }
+
+            snappedXZ = rawXZ;
+            return false;
+        }
+
+        public GridValidationResult Validate(
+            GridPlan plan,
+            NetInfo perimeterRoad,
+            NetInfo interiorRoad,
+            bool terrainAdaptation,
+            bool autoConnectRoads)
+        {
+            GridValidationResult result = new GridValidationResult();
+            if (plan == null || !plan.IsValid)
+            {
+                result.SegmentFlags = new SegmentCollisionFlags[0];
+                result.SegmentElevations = new SegmentElevationMode[0];
+                result.SegmentReuseExisting = new bool[0];
+                result.RawTerrainHeights = new float[0];
+                result.NodeHeights = new float[0];
+                result.SnappedNodeIds = new ushort[0];
+                result.SplitTargetSegmentIds = new ushort[0];
+                result.SnappedPositions = new Vec2[0];
+                result.SummaryText = plan != null && !string.IsNullOrEmpty(plan.InvalidReason)
+                    ? plan.InvalidReason
+                    : "Invalid grid";
+                return result;
+            }
+
+            if (interiorRoad == null) interiorRoad = perimeterRoad;
+            if (perimeterRoad == null) perimeterRoad = interiorRoad;
+
+            TerrainManager tm = Singleton<TerrainManager>.instance;
+            int nodeCount = plan.Nodes.Count;
+            int segCount = plan.Segments.Count;
+
+            float[] rawHeights = new float[nodeCount];
+            float[] waterHeights = new float[nodeCount];
+            bool[] nodeOverWater = new bool[nodeCount];
+            bool[] segOverWater = new bool[segCount];
+
+            for (int i = 0; i < nodeCount; i++)
+            {
+                Vec2 pos = plan.Nodes[i].Position;
+                Vector3 v3 = new Vector3(pos.X, 0f, pos.Z);
+                if (tm != null)
+                {
+                    rawHeights[i] = tm.SampleRawHeightSmooth(v3);
+                    waterHeights[i] = tm.SampleRawHeightSmoothWithWater(v3, false, 0f);
+                    nodeOverWater[i] = HasWaterAt(tm, pos);
+                }
+            }
+
+            for (int i = 0; i < segCount; i++)
+            {
+                GridSegment seg = plan.Segments[i];
+                Vec2 p0 = plan.Nodes[seg.StartNodeIndex].Position;
+                Vec2 p1 = plan.Nodes[seg.EndNodeIndex].Position;
+                Vec2 mid = Vec2.Lerp(p0, p1, 0.5f);
+                segOverWater[i] = tm != null && (nodeOverWater[seg.StartNodeIndex] || nodeOverWater[seg.EndNodeIndex] || HasWaterAt(tm, mid));
+            }
+
+            result.RawTerrainHeights = rawHeights;
+
+            if (terrainAdaptation)
+            {
+                float[] adaptedHeights;
+                SegmentElevationMode[] segModes;
+                GridAutomation.AdaptTerrainHeights(
+                    plan,
+                    rawHeights,
+                    waterHeights,
+                    nodeOverWater,
+                    segOverWater,
+                    TargetAdaptedSlopeRatio,
+                    GridAutomation.DefaultBridgeClearanceMeters,
+                    GridAutomation.DefaultElevatedThresholdMeters,
+                    out adaptedHeights,
+                    out segModes);
+                result.NodeHeights = adaptedHeights;
+                result.SegmentElevations = segModes;
+            }
+            else
+            {
+                result.NodeHeights = new float[nodeCount];
+                Array.Copy(rawHeights, result.NodeHeights, nodeCount);
+                result.SegmentElevations = new SegmentElevationMode[segCount];
+            }
+
+            result.SnappedNodeIds = new ushort[nodeCount];
+            result.SplitTargetSegmentIds = new ushort[nodeCount];
+            result.SnappedPositions = new Vec2[nodeCount];
+            for (int i = 0; i < nodeCount; i++)
+            {
+                result.SnappedPositions[i] = plan.Nodes[i].Position;
+            }
+
+            HashSet<ushort> usedExistingNodes = new HashSet<ushort>();
+            if (autoConnectRoads && (_existingRoadNodes.Count > 0 || _existingRoadSegments.Count > 0))
+            {
+                // 1) Snap coincident grid nodes to existing road nodes, or project onto mid-segment split junctions
+                for (int i = 0; i < nodeCount; i++)
+                {
+                    Vec2 pos = plan.Nodes[i].Position;
+                    int matchIdx = GridAutomation.FindNearestExistingNode(
+                        pos,
+                        _existingRoadNodes,
+                        0f,
+                        GridAutomation.DefaultSnapNodeRadiusMeters);
+                    if (matchIdx >= 0)
+                    {
+                        ExistingRoadNode existing = _existingRoadNodes[matchIdx];
+                        if (usedExistingNodes.Add(existing.NodeId))
+                        {
+                            result.SnappedNodeIds[i] = existing.NodeId;
+                            result.SnappedPositions[i] = existing.Position;
+                            result.NodeHeights[i] = existing.Height;
+                            result.SnappedNodeCount++;
+                            continue;
+                        }
+                    }
+
+                    Vec2 proj;
+                    float projH;
+                    float t;
+                    int segIdx = GridAutomation.FindClosestSegmentPoint(
+                        pos,
+                        _existingRoadSegments,
+                        3.5f,
+                        out proj,
+                        out projH,
+                        out t);
+                    if (segIdx >= 0 && t > 0.08f && t < 0.92f)
+                    {
+                        result.SplitTargetSegmentIds[i] = _existingRoadSegments[segIdx].SegmentId;
+                        result.SnappedPositions[i] = proj;
+                        result.NodeHeights[i] = projH;
+                        result.SplitJunctionCount++;
+                    }
+                }
+
+                // 2) For perimeter intersection nodes not snapped or split, look for nearby existing road nodes to connect
+                for (int i = 0; i < nodeCount; i++)
+                {
+                    GridNode node = plan.Nodes[i];
+                    if (!node.IsIntersection || result.SnappedNodeIds[i] != 0 || result.SplitTargetSegmentIds[i] != 0)
+                    {
+                        continue;
+                    }
+
+                    bool isPerimeterNode =
+                        node.ColIndex == 0 || node.ColIndex == plan.Columns - 1 ||
+                        node.RowIndex == 0 || node.RowIndex == plan.Rows - 1;
+                    if (!isPerimeterNode)
+                    {
+                        continue;
+                    }
+
+                    int matchIdx = GridAutomation.FindNearestExistingNode(
+                        node.Position,
+                        _existingRoadNodes,
+                        GridAutomation.DefaultSnapNodeRadiusMeters,
+                        GridAutomation.DefaultMaxConnectorLengthMeters);
+                    if (matchIdx < 0)
+                    {
+                        continue;
+                    }
+
+                    ExistingRoadNode existing = _existingRoadNodes[matchIdx];
+                    if (usedExistingNodes.Contains(existing.NodeId))
+                    {
+                        continue;
+                    }
+
+                    float dist = Vec2.Distance(node.Position, existing.Position);
+                    if (dist < 8f)
+                    {
+                        continue;
+                    }
+
+                    float connHalfWidth = perimeterRoad != null ? perimeterRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
+                    Vec2 trimEnd = Vec2.Lerp(node.Position, existing.Position, 0.8f);
+                    SegmentCollisionFlags connObs = _spatialIndex.CheckSegmentCollision(node.Position, trimEnd, connHalfWidth);
+                    if ((connObs & SegmentCollisionFlags.BuildingOverlap) != 0)
+                    {
+                        continue;
+                    }
+
+                    Vec2 mid = Vec2.Lerp(node.Position, existing.Position, 0.5f);
+                    bool connWater = tm != null && HasWaterAt(tm, mid);
+                    SegmentElevationMode connMode = SegmentElevationMode.Ground;
+                    if (connWater)
+                    {
+                        if (!terrainAdaptation || !RoadPrefabCatalog.SupportsElevationMode(perimeterRoad, SegmentElevationMode.Bridge))
+                        {
+                            continue;
+                        }
+                        connMode = SegmentElevationMode.Bridge;
+                    }
+
+                    usedExistingNodes.Add(existing.NodeId);
+                    result.AutoConnectors.Add(new ConnectorLink
+                    {
+                        GridNodeIndex = i,
+                        ExistingNodeId = existing.NodeId,
+                        ExistingPosition = existing.Position,
+                        ExistingHeight = existing.Height,
+                        LengthMeters = dist,
+                        ElevationMode = connMode
+                    });
+                }
+            }
+
+            result.SegmentFlags = new SegmentCollisionFlags[segCount];
+            result.SegmentReuseExisting = new bool[segCount];
+
+            int outOfAreaCount = 0;
+            int waterCount = 0;
+            int steepCount = 0;
+            int roadOverlapCount = 0;
+            int buildingOverlapCount = 0;
+            long totalCost = 0;
+
+            for (int i = 0; i < segCount; i++)
+            {
+                GridSegment seg = plan.Segments[i];
+                Vec2 p0 = result.SnappedPositions[seg.StartNodeIndex];
+                Vec2 p1 = result.SnappedPositions[seg.EndNodeIndex];
+
+                // If auto-connect is ON and this planned segment lies directly along an existing road,
+                // reuse the existing road instead of flagging a RoadOverlap collision or rebuilding a duplicate.
+                if (autoConnectRoads &&
+                    GridAutomation.IsSegmentCoveredByExistingRoad(p0, p1, _existingRoadSegments, 3.5f))
+                {
+                    result.SegmentReuseExisting[i] = true;
+                    result.SegmentFlags[i] = SegmentCollisionFlags.None;
+                    result.ReusedSegmentCount++;
+                    continue;
+                }
+
+                NetInfo baseRoad = seg.IsPerimeter ? perimeterRoad : interiorRoad;
+                SegmentElevationMode elevMode = result.SegmentElevations[i];
+                bool canElevate = terrainAdaptation && RoadPrefabCatalog.SupportsElevationMode(baseRoad, elevMode);
+                if (!canElevate)
+                {
+                    elevMode = SegmentElevationMode.Ground;
+                    result.SegmentElevations[i] = elevMode;
+                }
+
+                NetInfo effectiveRoad = RoadPrefabCatalog.ResolveEffectiveRoad(baseRoad, elevMode);
+                float halfWidth = effectiveRoad != null ? effectiveRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
+
+                Vec2 mid = Vec2.Lerp(p0, p1, 0.5f);
+                SegmentCollisionFlags flags = SegmentCollisionFlags.None;
+
+                if (_unlockedAreas.Count > 0 &&
+                    (!IsInsideUnlockedArea(p0) || !IsInsideUnlockedArea(mid) || !IsInsideUnlockedArea(p1)))
+                {
+                    flags |= SegmentCollisionFlags.OutOfArea;
+                    outOfAreaCount++;
+                }
+
+                if (segOverWater[i] && !(elevMode == SegmentElevationMode.Bridge && canElevate))
+                {
+                    flags |= SegmentCollisionFlags.Water;
+                    waterCount++;
+                }
+
+                float h0 = result.NodeHeights[seg.StartNodeIndex];
+                float h1 = result.NodeHeights[seg.EndNodeIndex];
+                float horizLen = Math.Max(1f, Vec2.Distance(p0, p1));
+                if (Math.Abs(h1 - h0) / horizLen > MaxSlopeRatio)
+                {
+                    flags |= SegmentCollisionFlags.TooSteep;
+                    steepCount++;
+                }
+
+                // Trim endpoints attached to an existing road node or split junction so perpendicular approach doesn't self-collide
+                bool startAttached = result.SnappedNodeIds[seg.StartNodeIndex] != 0 || result.SplitTargetSegmentIds[seg.StartNodeIndex] != 0;
+                bool endAttached = result.SnappedNodeIds[seg.EndNodeIndex] != 0 || result.SplitTargetSegmentIds[seg.EndNodeIndex] != 0;
+                float trimFrac = Math.Min(0.35f, (halfWidth + 10f) / horizLen);
+                Vec2 checkP0 = startAttached ? Vec2.Lerp(p0, p1, trimFrac) : p0;
+                Vec2 checkP1 = endAttached ? Vec2.Lerp(p0, p1, 1f - trimFrac) : p1;
+
+                SegmentCollisionFlags obstacleFlags = _spatialIndex.CheckSegmentCollision(checkP0, checkP1, halfWidth);
+                if ((obstacleFlags & SegmentCollisionFlags.RoadOverlap) != 0)
+                {
+                    flags |= SegmentCollisionFlags.RoadOverlap;
+                    roadOverlapCount++;
+                }
+
+                if ((obstacleFlags & SegmentCollisionFlags.BuildingOverlap) != 0)
+                {
+                    flags |= SegmentCollisionFlags.BuildingOverlap;
+                    buildingOverlapCount++;
+                }
+
+                result.SegmentFlags[i] = flags;
+                if (flags != SegmentCollisionFlags.None)
+                {
+                    result.ConflictCount++;
+                }
+                else
+                {
+                    if (elevMode == SegmentElevationMode.Bridge) result.BridgeSegmentCount++;
+                    else if (elevMode == SegmentElevationMode.Elevated) result.ElevatedSegmentCount++;
+
+                    totalCost += EstimateSegmentCost(
+                        effectiveRoad,
+                        new Vector3(p0.X, h0, p0.Z),
+                        new Vector3(p1.X, h1, p1.Z),
+                        h0 - rawHeights[seg.StartNodeIndex],
+                        h1 - rawHeights[seg.EndNodeIndex]);
+                }
+            }
+
+            // Include auto-connector costs
+            for (int i = 0; i < result.AutoConnectors.Count; i++)
+            {
+                ConnectorLink link = result.AutoConnectors[i];
+                NetInfo connRoad = RoadPrefabCatalog.ResolveEffectiveRoad(perimeterRoad, link.ElevationMode);
+                Vec2 pA = result.SnappedPositions[link.GridNodeIndex];
+                float hA = result.NodeHeights[link.GridNodeIndex];
+                float rawA = rawHeights[link.GridNodeIndex];
+                totalCost += EstimateSegmentCost(
+                    connRoad,
+                    new Vector3(pA.X, hA, pA.Z),
+                    new Vector3(link.ExistingPosition.X, link.ExistingHeight, link.ExistingPosition.Z),
+                    hA - rawA,
+                    0f);
+            }
+
+            result.EstimatedCost = totalCost > int.MaxValue ? int.MaxValue : (int)Math.Max(0L, totalCost);
+
+            EconomyManager em = Singleton<EconomyManager>.instance;
+            if (em != null && result.EstimatedCost > 0)
+            {
+                result.CanAfford = em.PeekResource(EconomyManager.Resource.Construction, result.EstimatedCost) >= result.EstimatedCost;
+            }
+            else
+            {
+                result.CanAfford = true;
+            }
+
+            int buildableCount = segCount - result.ReusedSegmentCount - result.ConflictCount;
+            if (result.ConflictCount == 0)
+            {
+                List<string> extras = new List<string>();
+                if (result.ReusedSegmentCount > 0)
+                {
+                    extras.Add("复用已有路:" + result.ReusedSegmentCount);
+                }
+                int connTotal = result.SnappedNodeCount + result.SplitJunctionCount + result.AutoConnectors.Count;
+                if (connTotal > 0)
+                {
+                    extras.Add("自动连路:" + connTotal);
+                }
+                if (result.BridgeSegmentCount > 0)
+                {
+                    extras.Add("桥梁:" + result.BridgeSegmentCount);
+                }
+                if (result.ElevatedSegmentCount > 0)
+                {
+                    extras.Add("高架:" + result.ElevatedSegmentCount);
+                }
+
+                string suffix = extras.Count > 0 ? " | " + string.Join(", ", extras.ToArray()) : string.Empty;
+                result.SummaryText = "可建造 (" + buildableCount + " 新段" + suffix + ")";
+            }
+            else
+            {
+                List<string> reasons = new List<string>();
+                if (roadOverlapCount > 0) reasons.Add("道路重叠:" + roadOverlapCount);
+                if (buildingOverlapCount > 0) reasons.Add("建筑冲突:" + buildingOverlapCount);
+                if (waterCount > 0) reasons.Add("水域:" + waterCount);
+                if (steepCount > 0) reasons.Add("坡度过陡:" + steepCount);
+                if (outOfAreaCount > 0) reasons.Add("未解锁区域:" + outOfAreaCount);
+                result.SummaryText = "发现 " + result.ConflictCount + " 处碰撞 (" + string.Join(", ", reasons.ToArray()) + ")";
+            }
+
+            return result;
+        }
+
+        public static int EstimateSegmentCost(
+            NetInfo roadInfo,
+            Vector3 startPos,
+            Vector3 endPos,
+            float startElevation,
+            float endElevation)
+        {
+            if (roadInfo == null || roadInfo.m_netAI == null)
+            {
+                return 0;
+            }
+
+            try
+            {
+                int cost = roadInfo.m_netAI.GetConstructionCost(startPos, endPos, startElevation, endElevation);
+                return cost > 0 ? cost : 0;
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        private bool IsInsideUnlockedArea(Vec2 p)
+        {
+            for (int i = 0; i < _unlockedAreas.Count; i++)
+            {
+                if (_unlockedAreas[i].Contains(p))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool HasWaterAt(TerrainManager tm, Vec2 p)
+        {
+            return tm.HasWater(new Vector2(p.X, p.Z));
+        }
+    }
+}
