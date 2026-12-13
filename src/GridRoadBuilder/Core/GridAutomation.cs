@@ -106,7 +106,8 @@ namespace GridRoadBuilder.Core
             float bridgeClearanceMeters,
             float elevatedThresholdMeters,
             out float[] adaptedHeights,
-            out SegmentElevationMode[] segmentModes)
+            out SegmentElevationMode[] segmentModes,
+            Vec2[] positions = null, float[] fixedHeights = null, float[] crossingLevels = null)
         {
             int nodeCount = plan != null ? plan.Nodes.Count : 0;
             int segCount = plan != null ? plan.Segments.Count : 0;
@@ -119,7 +120,6 @@ namespace GridRoadBuilder.Core
                 return;
             }
 
-            float[] minHeights = new float[nodeCount];
             for (int i = 0; i < nodeCount; i++)
             {
                 float minH = rawTerrainHeights[i];
@@ -133,7 +133,6 @@ namespace GridRoadBuilder.Core
                     }
                 }
 
-                minHeights[i] = minH;
                 adaptedHeights[i] = minH;
             }
 
@@ -144,7 +143,7 @@ namespace GridRoadBuilder.Core
                     if (i < segmentOverWater.Length && segmentOverWater[i])
                     {
                         GridSegment seg = plan.Segments[i];
-                        float waterClear = Math.Max(
+                        float waterClear = crossingLevels != null ? crossingLevels[i] + bridgeClearanceMeters : Math.Max(
                             waterSurfaceHeights[seg.StartNodeIndex],
                             waterSurfaceHeights[seg.EndNodeIndex]) + bridgeClearanceMeters;
                         if (waterClear > adaptedHeights[seg.StartNodeIndex])
@@ -159,7 +158,10 @@ namespace GridRoadBuilder.Core
                 }
             }
 
-            float slopeLimit = maxSlopeRatio > 0.01f ? maxSlopeRatio : 0.15f;
+            if (fixedHeights != null)
+                for (int i = 0; i < nodeCount; i++)
+                    if (!float.IsNaN(fixedHeights[i])) adaptedHeights[i] = fixedHeights[i];
+            float slopeLimit = maxSlopeRatio >= 0.01f ? maxSlopeRatio : 0.15f;
             for (int iter = 0; iter < 24; iter++)
             {
                 bool changed = false;
@@ -168,16 +170,16 @@ namespace GridRoadBuilder.Core
                     GridSegment seg = plan.Segments[i];
                     int a = seg.StartNodeIndex;
                     int b = seg.EndNodeIndex;
-                    float maxDiff = Math.Max(1f, seg.LengthMeters) * slopeLimit;
+                    float maxDiff = Math.Max(1f, positions == null ? seg.LengthMeters : Vec2.Distance(positions[a],positions[b])) * slopeLimit;
 
                     float ha = adaptedHeights[a];
                     float hb = adaptedHeights[b];
-                    if (ha - hb > maxDiff + 1e-3f)
+                    if (ha - hb > maxDiff + 1e-3f && (fixedHeights == null || float.IsNaN(fixedHeights[b])))
                     {
                         adaptedHeights[b] = ha - maxDiff;
                         changed = true;
                     }
-                    else if (hb - ha > maxDiff + 1e-3f)
+                    else if (hb - ha > maxDiff + 1e-3f && (fixedHeights == null || float.IsNaN(fixedHeights[a])))
                     {
                         adaptedHeights[a] = hb - maxDiff;
                         changed = true;

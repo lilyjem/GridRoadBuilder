@@ -67,6 +67,13 @@ namespace GridRoadBuilder
         {
             UIHelperBase group = helper.AddGroup("Grid Road Builder v" + ModVersion);
 
+            group.AddSlider("最大坡度（%）", 1, 50, 1, ModSettings.MaximumSlope.value,
+                value => SetSlider(ModSettings.MaximumSlope, value));
+            group.AddSlider("目标坡度（%，最高取最大坡度）", 1, 50, 1, ModSettings.TargetSlope.value,
+                value => SetSlider(ModSettings.TargetSlope, value));
+            group.AddSlider("桥梁净空（米）", 1, 64, 1, ModSettings.Clearance.value,
+                value => SetSlider(ModSettings.Clearance, value));
+
             var radius = group.AddSlider("节点吸附半径（米）", 1, 40, 1, ModSettings.SnapRadius.value,
                 value => SetSlider(ModSettings.SnapRadius, value)) as UISlider;
             var length = group.AddSlider("最长自动连接距离（米，0 关闭连接线）", 0, 96, 1, ModSettings.ConnectorLength.value,

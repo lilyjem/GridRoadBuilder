@@ -32,6 +32,9 @@ namespace GridRoadBuilder
             true);
 
         public static readonly SavedBool SwapAxes = new SavedBool("GridRoadBuilder_SwapAxes", SettingsFileName, false, true);
+        public static readonly SavedInt MaximumSlope = new SavedInt("GridRoadBuilder_MaxSlope", SettingsFileName, 25, true);
+        public static readonly SavedInt TargetSlope = new SavedInt("GridRoadBuilder_TargetSlope", SettingsFileName, 18, true);
+        public static readonly SavedInt Clearance = new SavedInt("GridRoadBuilder_Clearance", SettingsFileName, 8, true);
         public static readonly SavedInt SnapRadius = new SavedInt("GridRoadBuilder_SnapRadius", SettingsFileName, 14, true);
         public static readonly SavedInt ConnectorLength = new SavedInt("GridRoadBuilder_ConnectorLength", SettingsFileName, 36, true);
         public static readonly SavedInt SnapDegrees = new SavedInt("GridRoadBuilder_SnapDegrees", SettingsFileName, 15, true);

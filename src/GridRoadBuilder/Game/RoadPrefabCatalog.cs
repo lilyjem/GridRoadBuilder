@@ -164,34 +164,13 @@ namespace GridRoadBuilder.Game
                 return baseRoad;
             }
 
-            if (mode == SegmentElevationMode.Bridge)
-            {
-                if (roadAI.m_bridgeInfo != null) return roadAI.m_bridgeInfo;
-                if (roadAI.m_elevatedInfo != null) return roadAI.m_elevatedInfo;
-            }
-            else if (mode == SegmentElevationMode.Elevated)
-            {
-                if (roadAI.m_elevatedInfo != null) return roadAI.m_elevatedInfo;
-                if (roadAI.m_bridgeInfo != null) return roadAI.m_bridgeInfo;
-            }
-
-            return baseRoad;
+            return mode == SegmentElevationMode.Bridge ? roadAI.m_bridgeInfo : roadAI.m_elevatedInfo;
         }
 
         public static bool SupportsElevationMode(NetInfo baseRoad, SegmentElevationMode mode)
         {
-            if (mode == SegmentElevationMode.Ground)
-            {
-                return baseRoad != null;
-            }
-
-            RoadAI roadAI = baseRoad != null ? baseRoad.m_netAI as RoadAI : null;
-            if (roadAI == null)
-            {
-                return false;
-            }
-
-            return roadAI.m_bridgeInfo != null || roadAI.m_elevatedInfo != null;
+            if (mode == SegmentElevationMode.Ground) return baseRoad != null;
+            return baseRoad != null && baseRoad.m_netAI is RoadAI && ResolveEffectiveRoad(baseRoad, mode) != null;
         }
 
         public static string GetDisplayName(NetInfo info)

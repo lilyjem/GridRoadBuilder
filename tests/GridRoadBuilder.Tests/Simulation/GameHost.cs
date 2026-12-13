@@ -78,11 +78,12 @@ public class SimulationManager
 public class TerrainManager
 {
     public int Samples;
-    public float Level;
-    public float SampleRawHeightSmooth(Vector3 v) { Samples++; return Level; }
-    public float SampleRawHeightSmoothWithWater(Vector3 v, bool a, float b) => 0;
+    public float Level, Cliff, RiverLevel;
+    public bool NarrowRiver;
+    public float SampleRawHeightSmooth(Vector3 v) { Samples++; return Level+(v.x>=60?Cliff:0); }
+    public float SampleRawHeightSmoothWithWater(Vector3 v, bool a, float b) => RiverLevel;
     public bool Flooded, WestWater;
-    public bool HasWater(Vector2 p) => Flooded || (WestWater && p.x < -5);
+    public bool HasWater(Vector2 p) => Flooded || (NarrowRiver && p.x>=18 && p.x<=22) || (WestWater && p.x < -5);
 }
 public class Array16<T> where T:struct
 {

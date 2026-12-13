@@ -12,7 +12,8 @@ namespace GridRoadBuilder.Core
         TooSteep = 4,
         RoadOverlap = 8,
         BuildingOverlap = 16,
-        UnsafeGap = 32
+        UnsafeGap = 32,
+        MissingElevation = 64
     }
 
     public struct RoadAttachment

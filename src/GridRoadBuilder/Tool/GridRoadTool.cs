@@ -810,7 +810,8 @@ namespace GridRoadBuilder.Tool
                     perimRoad,
                     interRoad,
                     ModSettings.TerrainAdaptation.value,
-                    connect, ModSettings.SnapRadius.value, ModSettings.ConnectorLength.value)
+                    connect, ModSettings.SnapRadius.value, ModSettings.ConnectorLength.value,
+                    ModSettings.MaximumSlope.value / 100f, ModSettings.TargetSlope.value / 100f, ModSettings.Clearance.value)
                 : null;
             if (_currentValidation != null) _currentPlan = _currentValidation.EffectivePlan;
         }

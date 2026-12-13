@@ -22,7 +22,7 @@ namespace GridRoadBuilder.Game
         internal Vector3[] SplitDirections;
         public readonly List<ConnectorLink> AutoConnectors = new List<ConnectorLink>();
         internal GridPlan SourcePlan, EffectivePlan;
-        public float NodeRadius, ConnectorLength;
+        public float NodeRadius, ConnectorLength, MaximumSlope, TargetSlope, Clearance;
         public bool TerrainAdaptation;
         public bool AutoConnectRoads;
         public bool[] NeedNode;
@@ -120,6 +120,7 @@ namespace GridRoadBuilder.Game
             if (hit == SegmentCollisionFlags.None) return null;
             var reasons = new List<string>();
             if ((hit & SegmentCollisionFlags.OutOfArea) != 0) reasons.Add("未解锁区域");
+            if ((hit & SegmentCollisionFlags.MissingElevation) != 0) reasons.Add("不支持桥梁或高架");
             if ((hit & SegmentCollisionFlags.Water) != 0) reasons.Add("水域");
             if ((hit & SegmentCollisionFlags.TooSteep) != 0) reasons.Add("坡度过陡");
             if ((hit & SegmentCollisionFlags.RoadOverlap) != 0) reasons.Add("道路重叠");
@@ -140,8 +141,6 @@ namespace GridRoadBuilder.Game
     /// </summary>
     public sealed class GridCollisionChecker
     {
-        private const float MaxSlopeRatio = 0.25f;
-        private const float TargetAdaptedSlopeRatio = 0.18f;
 
         private struct AreaRect
         {
@@ -381,14 +380,35 @@ namespace GridRoadBuilder.Game
             return false;
         }
 
+        private float WaterLevel(TerrainManager tm, Vec2 start, Vec2 end)
+        {
+            int steps = Math.Max(1, (int)Math.Ceiling(Vec2.Distance(start,end) / 4f));
+            float level = float.NegativeInfinity;
+            for (int i = 0; i <= steps; i++)
+            {
+                var sample = Sample(tm, Vec2.Lerp(start,end,(float)i / steps));
+                if (sample.Water) level = Math.Max(level, sample.Surface);
+            }
+            return level;
+        }
+
         public GridValidationResult Validate(
             GridPlan plan,
             NetInfo perimeterRoad,
             NetInfo interiorRoad,
             bool terrainAdaptation,
-            bool autoConnectRoads, float nodeRadius = 14, float connectorLength = 36)
+            bool autoConnectRoads, float nodeRadius = 14, float connectorLength = 36,
+            float maximumSlope = .25f, float targetSlope = .18f, float clearance = 8f)
         {
-            GridValidationResult result = new GridValidationResult { TerrainAdaptation = terrainAdaptation, AutoConnectRoads = autoConnectRoads, NodeRadius = nodeRadius, ConnectorLength = connectorLength };
+            maximumSlope = Math.Max(.01f, Math.Min(.5f, maximumSlope));
+            targetSlope = Math.Max(.01f, Math.Min(maximumSlope, targetSlope));
+            clearance = Math.Max(1, Math.Min(64, clearance));
+            var result = new GridValidationResult
+            {
+                TerrainAdaptation = terrainAdaptation, AutoConnectRoads = autoConnectRoads,
+                NodeRadius = nodeRadius, ConnectorLength = connectorLength,
+                MaximumSlope = maximumSlope, TargetSlope = targetSlope, Clearance = clearance
+            };
             if (plan == null || !plan.IsValid)
             {
                 result.SegmentFlags = new SegmentCollisionFlags[0];
@@ -428,49 +448,10 @@ namespace GridRoadBuilder.Game
             var nodeOverWater = _wetNodes;
             var segOverWater = _wetEdges;
 
-            for (int i = 0; i < nodeCount; i++)
-            {
-                var sample = Sample(tm, plan.Nodes[i].Position);
-                rawHeights[i] = sample.Ground;
-                waterHeights[i] = sample.Surface;
-                nodeOverWater[i] = sample.Water;
-            }
-
-            for (int i = 0; i < segCount; i++)
-            {
-                GridSegment seg = plan.Segments[i];
-                Vec2 p0 = plan.Nodes[seg.StartNodeIndex].Position;
-                Vec2 p1 = plan.Nodes[seg.EndNodeIndex].Position;
-                Vec2 mid = Vec2.Lerp(p0, p1, 0.5f);
-                segOverWater[i] = tm != null && (nodeOverWater[seg.StartNodeIndex] || nodeOverWater[seg.EndNodeIndex] || Sample(tm, mid).Water);
-            }
-
             result.RawTerrainHeights = rawHeights;
-
-            if (terrainAdaptation)
-            {
-                float[] adaptedHeights;
-                SegmentElevationMode[] segModes;
-                GridAutomation.AdaptTerrainHeights(
-                    plan,
-                    rawHeights,
-                    waterHeights,
-                    nodeOverWater,
-                    segOverWater,
-                    TargetAdaptedSlopeRatio,
-                    GridAutomation.DefaultBridgeClearanceMeters,
-                    GridAutomation.DefaultElevatedThresholdMeters,
-                    out adaptedHeights,
-                    out segModes);
-                result.NodeHeights = adaptedHeights;
-                result.SegmentElevations = segModes;
-            }
-            else
-            {
-                result.NodeHeights = new float[nodeCount];
-                Array.Copy(rawHeights, result.NodeHeights, nodeCount);
-                result.SegmentElevations = new SegmentElevationMode[segCount];
-            }
+            result.NodeHeights = new float[nodeCount];
+            for (int i = 0; i < nodeCount; i++)
+                result.NodeHeights[i] = Sample(tm,plan.Nodes[i].Position).Ground;
 
             result.SnappedNodeIds = new ushort[nodeCount];
             result.SplitTargetSegmentIds = new ushort[nodeCount];
@@ -555,7 +536,34 @@ namespace GridRoadBuilder.Game
                     }
                 }
                 MergeNearbySplits(result);
+            }
 
+            // 吸附后重新采样，固定接入节点。跨河时只计实际水面，避免使用岸顶高度作为水位。
+            var fixedHeights = new float[nodeCount];
+            var levels = new float[segCount];
+            for (int i = 0; i < nodeCount; i++)
+            {
+                var sample = Sample(tm,result.SnappedPositions[i]);
+                rawHeights[i] = sample.Ground;
+                waterHeights[i] = sample.Surface;
+                nodeOverWater[i] = sample.Water;
+                fixedHeights[i] = result.SnappedNodeIds[i] != 0 || result.SplitTargetSegmentIds[i] != 0
+                    ? result.NodeHeights[i] : float.NaN;
+            }
+            for (int i = 0; i < segCount; i++)
+            {
+                var seg = plan.Segments[i];
+                levels[i] = WaterLevel(tm,result.SnappedPositions[seg.StartNodeIndex],result.SnappedPositions[seg.EndNodeIndex]);
+                segOverWater[i] = !float.IsNegativeInfinity(levels[i]);
+            }
+            if (terrainAdaptation)
+                GridAutomation.AdaptTerrainHeights(plan, rawHeights, waterHeights, nodeOverWater, segOverWater,
+                    targetSlope, clearance, GridAutomation.DefaultElevatedThresholdMeters,
+                    out result.NodeHeights, out result.SegmentElevations, result.SnappedPositions, fixedHeights, levels);
+            else result.SegmentElevations = new SegmentElevationMode[segCount];
+
+            if (autoConnectRoads && _existingRoadNodes.Count > 0)
+            {
                 // 2) For perimeter intersection nodes not snapped or split, look for nearby existing road nodes to connect
                 for (int i = 0; i < nodeCount; i++)
                 {
@@ -599,17 +607,17 @@ namespace GridRoadBuilder.Game
                     Vec2 mid = Vec2.Lerp(node.Position, existing.Position, .5f);
                     if (_unlockedAreas.Count > 0 && (!IsInsideUnlockedArea(node.Position) ||
                         !IsInsideUnlockedArea(mid) || !IsInsideUnlockedArea(existing.Position))) continue;
-                    if (Math.Abs(existing.Height - result.NodeHeights[i]) > MaxSlopeRatio * dist) continue;
+                    if (Math.Abs(existing.Height - result.NodeHeights[i]) > maximumSlope * dist) continue;
                     var connMode = SegmentElevationMode.Ground;
-                    if (tm != null && (HasWaterAt(tm, node.Position) || HasWaterAt(tm, mid) || HasWaterAt(tm, existing.Position)))
+                    float level = WaterLevel(tm, node.Position, existing.Position);
+                    if (!float.IsNegativeInfinity(level))
                     {
                         if (!terrainAdaptation || !RoadPrefabCatalog.SupportsElevationMode(perimeterRoad, SegmentElevationMode.Bridge))
                             continue;
                         connMode = SegmentElevationMode.Bridge;
                         var bridge = RoadPrefabCatalog.ResolveEffectiveRoad(perimeterRoad, connMode);
                         connHalfWidth = bridge.m_halfWidth;
-                        float level = tm.SampleRawHeightSmoothWithWater(new Vector3(mid.X,0,mid.Z), false, 0f);
-                        if ((result.NodeHeights[i] + existing.Height) * .5f < level + GridAutomation.DefaultBridgeClearanceMeters)
+                        if (Math.Min(result.NodeHeights[i], existing.Height) < level + clearance)
                             continue;
                     }
                     if (_spatialIndex.CheckSegmentCollision(node.Position, existing.Position, connHalfWidth,
@@ -633,6 +641,7 @@ namespace GridRoadBuilder.Game
 
             int outOfAreaCount = 0;
             int unsafeGapCount = 0;
+            int unsupported = 0;
             int waterCount = 0;
             int steepCount = 0;
             int roadOverlapCount = 0;
@@ -670,11 +679,6 @@ namespace GridRoadBuilder.Game
                 NetInfo baseRoad = seg.IsPerimeter ? perimeterRoad : interiorRoad;
                 SegmentElevationMode elevMode = result.SegmentElevations[i];
                 bool canElevate = terrainAdaptation && RoadPrefabCatalog.SupportsElevationMode(baseRoad, elevMode);
-                if (!canElevate)
-                {
-                    elevMode = SegmentElevationMode.Ground;
-                    result.SegmentElevations[i] = elevMode;
-                }
 
                 NetInfo effectiveRoad = RoadPrefabCatalog.ResolveEffectiveRoad(baseRoad, elevMode);
                 float halfWidth = effectiveRoad != null ? effectiveRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
@@ -689,7 +693,13 @@ namespace GridRoadBuilder.Game
                     outOfAreaCount++;
                 }
 
-                if (segOverWater[i] && !(elevMode == SegmentElevationMode.Bridge && canElevate))
+                if (elevMode != SegmentElevationMode.Ground && !canElevate)
+                {
+                    flags |= SegmentCollisionFlags.MissingElevation;
+                    unsupported++;
+                }
+                if (segOverWater[i] && (!canElevate || elevMode != SegmentElevationMode.Bridge ||
+                    Math.Min(result.NodeHeights[seg.StartNodeIndex],result.NodeHeights[seg.EndNodeIndex]) < levels[i] + clearance - .001f))
                 {
                     flags |= SegmentCollisionFlags.Water;
                     waterCount++;
@@ -698,7 +708,7 @@ namespace GridRoadBuilder.Game
                 float h0 = result.NodeHeights[seg.StartNodeIndex];
                 float h1 = result.NodeHeights[seg.EndNodeIndex];
                 float horizLen = Math.Max(1f, Vec2.Distance(p0, p1));
-                if (Math.Abs(h1 - h0) / horizLen > MaxSlopeRatio)
+                if (Math.Abs(h1 - h0) / horizLen > maximumSlope + .00001f)
                 {
                     flags |= SegmentCollisionFlags.TooSteep;
                     steepCount++;
@@ -801,6 +811,7 @@ namespace GridRoadBuilder.Game
             else
             {
                 List<string> reasons = new List<string>();
+                if (unsupported > 0) reasons.Add("道路无桥梁或高架预设:" + unsupported);
                 if (unsafeGapCount > 0) reasons.Add("缺口过短或端点未连通，无法安全补建:" + unsafeGapCount);
                 if (roadOverlapCount > 0) reasons.Add("道路重叠:" + roadOverlapCount);
                 if (buildingOverlapCount > 0) reasons.Add("建筑冲突:" + buildingOverlapCount);
