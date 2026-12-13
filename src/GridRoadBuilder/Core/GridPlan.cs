@@ -64,6 +64,9 @@ namespace GridRoadBuilder.Core
         public int HorizontalRoads, VerticalRoads;
 
         public float RotationDegrees;
+        internal float[] UOffsets, VOffsets;
+        internal bool SharedEdge, Transposed;
+        internal GridEdges Edges;
         public Vec2[] Boundary;
         internal ushort[] EnclosingRoads;
         internal Vec2 EnclosurePoint;

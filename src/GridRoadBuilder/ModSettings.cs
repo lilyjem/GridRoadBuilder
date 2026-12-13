@@ -176,6 +176,7 @@ namespace GridRoadBuilder
         public static ZoneMix Mix => new ZoneMix(ZonePercent[0].value, ZonePercent[1].value, ZonePercent[2].value,
             ZonePercent[3].value, ZonePercent[4].value);
 
+        public static readonly SavedBool Continuous = new SavedBool("GridRoadBuilder_Continuous", SettingsFileName, false, true);
         public static readonly SavedBool ShowZones = new SavedBool("GridRoadBuilder_ShowZones", SettingsFileName, true, true);
         public static readonly SavedInt AutoZoneMode = new SavedInt(
             "GridRoadBuilder_AutoZoneMode",

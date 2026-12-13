@@ -28,6 +28,14 @@ namespace GridRoadBuilder.Core
         public Vec2 PointB { get; private set; }
         public Vec2 HoverPoint { get; private set; }
 
+        internal void BeginExtension(GridExtension edge)
+        {
+            PointA = edge.A;
+            PointB = edge.B;
+            HoverPoint = PointB;
+            Stage = GridDrawStage.SelectingWidth;
+        }
+
         public void UpdateHover(Vec2 worldXZ, float angleSnapDegrees)
         {
             if (Stage == GridDrawStage.SelectingLength)

@@ -23,6 +23,8 @@ namespace GridRoadBuilder.Core
         public const float DefaultRoadHalfWidthMeters = 8f;
 
         internal GridSpec Copy() => (GridSpec)MemberwiseClone();
+        internal float[] SharedOffsets;
+        internal bool Transposed;
         public Vec2 OriginA;
         public Vec2 LengthPointB;
         public Vec2 WidthPointC;

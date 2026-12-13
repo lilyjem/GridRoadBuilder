@@ -53,7 +53,7 @@ namespace GridRoadBuilder.UI
         private readonly UITextField[] _percent = new UITextField[5];
         private UIDropDown _zoneChoice, _areaMode;
         private UITextField _areaAngle;
-        private UIButton _showZones;
+        private UIButton _showZones, _continuous;
         private UIDropDown _traffic;
         private UIButton _reverse;
         private UIButton _perimeterButton;
@@ -179,6 +179,7 @@ namespace GridRoadBuilder.UI
                     _perimeterRoadDropDown.isEnabled = _interiorRoadDropDown.isEnabled = choices.Length > 0;
                 }
 
+                _continuous.text = ModSettings.Continuous.value ? "连续建造矩形网格 · 开" : "连续建造矩形网格 · 关";
                 _areaMode.selectedIndex = _tool?.AreaMode ?? 0;
                 _areaAngle.text = (_tool?.AreaAngle ?? 0).ToString("0.##");
                 _traffic.selectedIndex = Mathf.Clamp(ModSettings.Traffic.value, 0, 2);
@@ -319,6 +320,11 @@ namespace GridRoadBuilder.UI
                     break;
             }
 
+            if (_tool.ChoosingEdge)
+            {
+                _stageLabel.text = "点击上一片网格的一条边，右键或 Esc 退出";
+                _metricsLabel.text = "沿高亮道路向外扩建，共享边不重复扣费。";
+            }
             if (_tool.AreaMode != 0)
             {
                 _stageLabel.text = _tool.AreaHint;
@@ -655,7 +661,14 @@ namespace GridRoadBuilder.UI
             limit.height = 68;
             var enclosure = CreateLabel("围合填充按最长边设置主方向，可另调角度。工具将自动启用接路，复用边界并在接入点拆分原路。右键可重新选择。",14,288,340);
             enclosure.wordWrap = true;
-            enclosure.height = 88;
+            enclosure.height = 76;
+            _continuous = CreateSmallButton("", 14, 372, 340, 28);
+            _continuous.eventClick += (c,p) =>
+            {
+                ModSettings.Continuous.value = !ModSettings.Continuous.value;
+                if (!ModSettings.Continuous.value) _tool.ResetDrawing();
+                RefreshControls();
+            };
         }
 
         private void SetZoneMode(int index)

@@ -65,7 +65,7 @@ namespace GridRoadBuilder.Core
                 ? spec.MaxSegmentLengthMetersLimit
                 : GridSpec.MaxSegmentLengthMeters;
 
-            var uOffsets = AxisOffsets(spec, true, length);
+            var uOffsets = spec.SharedOffsets == null ? AxisOffsets(spec, true, length) : new List<float>(spec.SharedOffsets);
             var vOffsets = AxisOffsets(spec, false, width);
             if (uOffsets.Count < 2 || vOffsets.Count < 2)
                 return GridPlan.Invalid("均分后每个街区至少需要 16 米，请减少行列数");
@@ -86,6 +86,9 @@ namespace GridRoadBuilder.Core
 
             GridPlan plan = new GridPlan
             {
+                UOffsets = uOffsets.ToArray(), VOffsets = vOffsets.ToArray(),
+                Transposed = spec.Transposed, SharedEdge = spec.SharedOffsets != null,
+                Edges = spec.IncludePerimeter ? spec.Edges : GridEdges.None,
                 Mix = spec.Mix,
                 Traffic = spec.Traffic, Reverse = spec.Reverse,
                 AxisU = axisU,

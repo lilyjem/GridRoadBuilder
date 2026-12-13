@@ -431,6 +431,7 @@ namespace GridRoadBuilder.Game
             TerrainManager tm = Singleton<TerrainManager>.instance;
             result.SourcePlan = plan;
             string boundaryNote = null;
+            if (plan.SharedEdge) result.AutoConnectRoads = autoConnectRoads = true;
             if (plan.EnclosingRoads != null)
             {
                 var face = EnclosureAt(plan.EnclosurePoint);
@@ -851,6 +852,15 @@ namespace GridRoadBuilder.Game
                 result.SummaryText = "发现 " + result.ConflictCount + " 处碰撞 (" + string.Join(", ", reasons.ToArray()) + ")";
             }
 
+            if (plan.SharedEdge)
+            {
+                for (int i = 0; i < plan.Segments.Count; i++)
+                {
+                    var edge = plan.Segments[i];
+                    if (edge.IsHorizontal && edge.LineIndex == 0 && !result.SegmentReuseExisting[i])
+                        result.BoundaryError = "共享边不完整，请重新选择已建道路";
+                }
+            }
             if (plan.EnclosingRoads != null && result.BoundaryError == null)
             {
                 var roads = new HashSet<ushort>(plan.EnclosingRoads);
