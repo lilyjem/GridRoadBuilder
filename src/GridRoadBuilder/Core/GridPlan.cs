@@ -57,6 +57,7 @@ namespace GridRoadBuilder.Core
         /// Number of row road lines (Z/V axis divisions).
         /// </summary>
         public int Rows;
+        public int HorizontalRoads, VerticalRoads;
 
         public float RotationDegrees;
         public Vec2 CornerA;

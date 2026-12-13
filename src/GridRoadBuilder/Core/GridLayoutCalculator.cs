@@ -121,7 +121,7 @@ namespace GridRoadBuilder.Core
                 for (int line = 0; line <= lastLine; line++)
                 {
                     bool outer = line == 0 || line == lastLine;
-                    if (outer && !spec.IncludePerimeter) continue;
+                    if (outer && !spec.HasEdge(!horizontal, line == lastLine)) continue;
                     bool collector = !outer && period > 0 && line % period == 0;
                     if (!outer && !collector) local++;
                     bool limit = !outer && !collector && spec.IncludePerimeter &&
@@ -129,7 +129,8 @@ namespace GridRoadBuilder.Core
                     int firstSegment = plan.Segments.Count;
                     for (int step = 0; step < blocks; step++)
                     {
-                        if (limit && (step == 0 || step == blocks - 1)) continue;
+                        if (limit && ((step == 0 && spec.HasEdge(horizontal, false)) ||
+                                      (step == blocks - 1 && spec.HasEdge(horizontal, true)))) continue;
                         int c = horizontal ? step : line;
                         int r = horizontal ? line : step;
                         int n0 = GetOrCreateIntersectionNode(plan, intersectionIds, pointA, axisU, signedAxisV, uOffsets, vOffsets, c, r);
@@ -137,6 +138,9 @@ namespace GridRoadBuilder.Core
                             c + (horizontal ? 1 : 0), r + (horizontal ? 0 : 1));
                         EmitSubdividedSegment(plan, n0, n1, outer, horizontal, maxSegLen);
                     }
+                    if (plan.Segments.Count == firstSegment) continue;
+                    if (horizontal) plan.HorizontalRoads++;
+                    else plan.VerticalRoads++;
                     for (int i = firstSegment; i < plan.Segments.Count; i++)
                     {
                         plan.Segments[i].LineIndex = line;
@@ -147,7 +151,7 @@ namespace GridRoadBuilder.Core
 
             if (plan.Segments.Count == 0)
             {
-                return GridPlan.Invalid("Area too small without perimeter roads");
+                return GridPlan.Invalid("当前选区没有可生成的道路，请开启外围道路或扩大选区");
             }
 
             plan.IsValid = true;
@@ -167,8 +171,9 @@ namespace GridRoadBuilder.Core
         {
             float distance = index * Step(spec, alongU);
             if (!spec.AutoSpacing) return distance;
-            float edge = spec.IncludePerimeter ? spec.PerimeterHalfWidth - spec.RoadHalfWidthMeters : 0;
-            distance += end ? 2 * edge : edge;
+            float edge = spec.PerimeterHalfWidth - spec.RoadHalfWidthMeters;
+            if (spec.HasEdge(alongU, false)) distance += edge;
+            if (end && spec.HasEdge(alongU, true)) distance += edge;
             int period = alongU ? spec.CollectorEveryColumn : spec.CollectorEveryRow;
             if (period > 0)
             {

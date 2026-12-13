@@ -50,6 +50,7 @@ namespace GridRoadBuilder.UI
         }
         private UIButton _autoSpacingButton;
         private UIButton _perimeterButton;
+        private readonly UIButton[] _edges = new UIButton[4];
         private UIButton _autoConnectButton;
         private UIButton _terrainAdaptButton;
         private UIDropDown _zoneModeDropDown;
@@ -197,7 +198,13 @@ namespace GridRoadBuilder.UI
                 _spacingZValueLabel.text = ModSettings.SwapAxes.value ? "净宽 8 格" : "净宽 16 格";
             }
             _autoSpacingButton.text = ModSettings.AutoOptimalSpacing.value ? "最佳间距: 开" : "最佳间距: 关";
-            _perimeterButton.text = ModSettings.IncludePerimeter.value ? "外围道路: 开" : "外围道路: 关";
+            var mask = ModSettings.Edges;
+            _perimeterButton.text = "外围道路 " + (mask == GridEdges.All ? "全开" : mask == GridEdges.None ? "全关" : "部分");
+            for (int i = 0; i < _edges.Length; i++)
+            {
+                var edge = (GridEdges)(1 << i);
+                _edges[i].text = edge.ToString() + ((edge & mask) != 0 ? " 开" : " 关");
+            }
             _autoConnectButton.text = ModSettings.AutoConnectRoads.value ? "自动连路: 开" : "自动连路: 关";
             _terrainAdaptButton.text = ModSettings.TerrainAdaptation.value ? "地形适配: 开" : "地形适配: 关";
 
@@ -248,7 +255,7 @@ namespace GridRoadBuilder.UI
                             _metricsLabel.text += string.Format("\n最佳跨度余量  横 {0:+0.##;-0.##;0}m  纵 {1:+0.##;-0.##;0}m",
                                 plan.RemainderX, plan.RemainderZ);
                         _metricsLabel.tooltip = string.Format("街区按相邻道路之间的间隔计数。计划纵向路 {0} 条，横向路 {1} 条，1 格为 8 米。",
-                            plan.Columns - (ModSettings.IncludePerimeter.value ? 0 : 2), plan.Rows - (ModSettings.IncludePerimeter.value ? 0 : 2));
+                            plan.VerticalRoads, plan.HorizontalRoads);
                         if (validation.HasConflicts)
                             _stageLabel.text = "按住空格冻结预览，悬停冲突路段查看原因";
                         if (validation.CapacityExceeded)
@@ -474,9 +481,7 @@ namespace GridRoadBuilder.UI
             _perimeterButton = CreateWideButton("外围道路: 开", 22f + halfBtnW, y, halfBtnW, 28f);
             _perimeterButton.eventClick += (c, p) =>
             {
-                ModSettings.IncludePerimeter.value = !ModSettings.IncludePerimeter.value;
-                if (_tool != null) _tool.NotifySettingsChanged();
-                RefreshControls();
+                SetEdges(ModSettings.Edges == GridEdges.All ? GridEdges.None : GridEdges.All);
             };
 
             // Toggle row 2: Auto-Connect Roads | Terrain Adaptation
@@ -582,6 +587,12 @@ namespace GridRoadBuilder.UI
             return menu;
         }
 
+        private void SetEdges(GridEdges mask)
+        {
+            ModSettings.Edges = mask;
+            _tool?.SyncPanelFromSettings();
+        }
+
         private void BuildNetworkPage()
         {
             CreateLabel("次干道", 14, 51, 80);
@@ -597,6 +608,15 @@ namespace GridRoadBuilder.UI
             _accessPeriod = Interval("支路接入主干道", 145, ModSettings.LocalAccessEvery, false);
             CreateLabel("青绿为主干道，紫色为次干道，绿色为支路", 14, 181, 340);
             CreateLabel("接入间隔只计算支路，次干道始终接入。", 14, 203, 340);
+            CreateLabel("外围道路（AB 为基线）", 14, 236, 196);
+            CreateSmallButton("全开", 218, 231, 64, 27).eventClick += (c, p) => SetEdges(GridEdges.All);
+            CreateSmallButton("全关", 290, 231, 64, 27).eventClick += (c, p) => SetEdges(GridEdges.None);
+            for (int i = 0; i < _edges.Length; i++)
+            {
+                var edge = (GridEdges)(1 << i);
+                _edges[i] = CreateSmallButton("", 14 + 86 * i, 264, 82, 27);
+                _edges[i].eventClick += (c,p) => SetEdges(ModSettings.Edges ^ edge);
+            }
         }
 
         private UITextField NumberField(float x, float y)

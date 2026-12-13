@@ -54,6 +54,17 @@ namespace GridRoadBuilder
             GridSpec.DefaultSpacingZCells,
             true);
 
+        private static readonly SavedInt EdgeMask = new SavedInt("GridRoadBuilder_Edges", SettingsFileName, (int)GridEdges.All, true);
+        public static GridEdges Edges
+        {
+            get => IncludePerimeter.value ? (GridEdges)EdgeMask.value & GridEdges.All : GridEdges.None;
+            set
+            {
+                IncludePerimeter.value = value != GridEdges.None;
+                EdgeMask.value = (int)(value == GridEdges.None ? GridEdges.All : value);
+            }
+        }
+
         public static readonly SavedBool IncludePerimeter = new SavedBool(
             "GridRoadBuilder_IncludePerimeter",
             SettingsFileName,

@@ -2,6 +2,9 @@ using System;
 
 namespace GridRoadBuilder.Core
 {
+    [Flags]
+    public enum GridEdges { None = 0, AB = 1, BC = 2, CD = 4, DA = 8, All = 15 }
+
     public enum GridFit { Free, Whole, Equal }
 
     /// <summary>
@@ -33,6 +36,12 @@ namespace GridRoadBuilder.Core
         public int SpacingXCells = DefaultSpacingXCells;
         public int SpacingZCells = DefaultSpacingZCells;
         public bool IncludePerimeter = true;
+        public GridEdges Edges = GridEdges.All;
+        public bool HasEdge(bool alongU, bool end)
+        {
+            GridEdges edge = alongU ? (end ? GridEdges.BC : GridEdges.DA) : (end ? GridEdges.CD : GridEdges.AB);
+            return IncludePerimeter && (Edges & edge) != 0;
+        }
         public float MaxSegmentLengthMetersLimit = MaxSegmentLengthMeters;
         public float RoadHalfWidthMeters = DefaultRoadHalfWidthMeters;
         public float AngleSnapDegrees;

@@ -763,7 +763,7 @@ namespace GridRoadBuilder.Tool
                 WidthPointC = _stateMachine.HoverPoint,
                 SpacingXCells = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value),
                 SpacingZCells = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value),
-                IncludePerimeter = ModSettings.IncludePerimeter.value,
+                Edges = ModSettings.Edges,
                 RoadHalfWidthMeters = interRoad != null ? interRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters,
                 AngleSnapDegrees = 0f
             };
