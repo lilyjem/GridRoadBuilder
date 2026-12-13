@@ -49,7 +49,7 @@ namespace GridRoadBuilder.Game
             }
         }
 
-        internal ushort Segment(NetInfo info, ushort a, ushort b, bool replacement = false,
+        internal ushort Segment(NetInfo info, ushort a, ushort b, SegmentSnapshot original = null,
             Vector3 start = default(Vector3), Vector3 end = default(Vector3), bool invert = false)
         {
             if (a == 0 || b == 0 || a == b) throw new InvalidOperationException("道路端点无效");
@@ -61,8 +61,11 @@ namespace GridRoadBuilder.Game
             uint buildIndex = _sim.m_currentBuildIndex++;
             try
             {
-                if (!_net.CheckLimits() || !_net.CreateSegment(out id, ref _sim.m_randomizer, info, a, b,
-                    replacement ? start : dir, replacement ? end : -dir, buildIndex, 0, invert))
+                if (!_net.CheckLimits()) throw new InvalidOperationException("路网容量不足");
+                bool created = original != null
+                    ? original.Create(_net, _sim, out id, a, b, start, end, buildIndex, 0)
+                    : _net.CreateSegment(out id, ref _sim.m_randomizer, info, a, b, dir, -dir, buildIndex, 0, invert);
+                if (!created)
                     throw new InvalidOperationException("创建路段失败");
                 return id;
             }
@@ -72,7 +75,7 @@ namespace GridRoadBuilder.Game
                 if (id != 0)
                 {
                     _segmentBuilds[id] = buildIndex;
-                    (replacement ? Replacements : Record.SegmentIds).Add(id);
+                    (original != null ? Replacements : Record.SegmentIds).Add(id);
                 }
             }
         }

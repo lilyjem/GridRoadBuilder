@@ -232,7 +232,10 @@ namespace GridRoadBuilder.Game
             }
             tx.Commit(selection.EstimatedCost, perimeter.m_class, selection.Pipes);
             var allocation = new ZoneAllocation();
-            int cells = zm == null || (zone == GridZoneMode.None && !plan.Segments.Exists(s=>s.LocalZone.HasValue)) ? 0 :
+            bool zoneRequested = zone != GridZoneMode.None || plan.Segments.Exists(s => s.LocalZone.HasValue);
+            if (zm != null && (zoneRequested || tx.Replacements.Count > 0))
+                PrepareZoneBlocks(nm, zm, tx.Record, roadCount);
+            int cells = zm == null || !zoneRequested ? 0 :
                 ApplyAutoZoning(nm, zm, grid, tiers, elevations, zone, plan, selection, tx.Record, zoneOutside, allocation);
             tx.Record.Capture(nm);
             int connections = tx.Junctions.Count + selection.SnappedNodeCount + selection.AutoConnectors.Count;
@@ -270,7 +273,7 @@ namespace GridRoadBuilder.Game
             }
 
             gridNodeIndices.Sort((a, b) => validation.SplitT[a].CompareTo(validation.SplitT[b]));
-            bool invert = (origSeg.m_flags & NetSegment.Flags.Invert) != 0;
+            var original = new SegmentSnapshot(existingSegId,origSeg);
             int firstReplacement = tx.Replacements.Count;
             ushort previous = origStart;
             var direction = origSeg.m_startDirection;
@@ -292,13 +295,13 @@ namespace GridRoadBuilder.Game
                 ushort junction = tx.Node(origSeg.Info, point, true);
                 resolvedNodeIds[index] = junction;
                 var tangent = validation.SplitDirections[index];
-                tx.Segment(origSeg.Info, previous, junction, true, direction, -tangent, invert);
+                tx.Segment(origSeg.Info, previous, junction, original, direction, -tangent);
                 previous = junction;
                 direction = tangent;
             }
             if (previous == origStart) return;
-            tx.Segment(origSeg.Info, previous, origEnd, true, direction, origSeg.m_endDirection, invert);
-            tx.Originals.Add(existingSegId, new SegmentSnapshot(origSeg));
+            tx.Segment(origSeg.Info, previous, origEnd, original, direction, origSeg.m_endDirection);
+            tx.Originals.Add(existingSegId, original);
             if (validation.ReusedRoads.TryGetValue(existingSegId, out RoadTier tier))
             {
                 validation.ReusedRoads.Remove(existingSegId);
@@ -360,6 +363,21 @@ namespace GridRoadBuilder.Game
             }
         }
 
+        private static void PrepareZoneBlocks(NetManager nm, ZoneManager zm, RoadBuildRecord record, int roadCount)
+        {
+            // 原路释放后，游戏会在 CalculateBlock2 从缓存迁移重叠格。先迁移，再填空格、记录撤销快照。
+            var ids = new HashSet<ushort>();
+            foreach (var segment in record.Replacements)
+                ids.UnionWith(SegmentSnapshot.Blocks(nm.m_segments.m_buffer[segment]));
+            for (int i = 0; i < roadCount; i++)
+                ids.UnionWith(SegmentSnapshot.Blocks(nm.m_segments.m_buffer[record.SegmentIds[i]]));
+            ids.Remove(0);
+            var blocks = zm.m_blocks.m_buffer;
+            foreach (var id in ids) blocks[id].CalculateBlock1(id);
+            foreach (var id in ids) blocks[id].CalculateBlock2(id);
+            foreach (var id in ids) blocks[id].CalculateBlock3(id);
+        }
+
         private static int ApplyAutoZoning(NetManager nm, ZoneManager zm, List<ushort> grid,
             List<RoadTier> tiers, List<SegmentElevationMode> elevations, GridZoneMode mode,
             GridPlan plan, GridValidationResult selection, RoadBuildRecord record, bool zoneOutside, ZoneAllocation allocation)
@@ -393,10 +411,6 @@ namespace GridRoadBuilder.Game
             }
 
             var blocks = zm.m_blocks.m_buffer;
-            // CreateBlock 初始有效掩码为零，按游戏的三个阶段计算地形、重叠与建筑占用。
-            foreach (var id in targets.Keys) if (!existing.Contains(id)) blocks[id].CalculateBlock1(id);
-            foreach (var id in targets.Keys) if (!existing.Contains(id)) blocks[id].CalculateBlock2(id);
-            foreach (var id in targets.Keys) if (!existing.Contains(id)) blocks[id].CalculateBlock3(id);
             int changed = 0;
             foreach (var pair in targets)
             {

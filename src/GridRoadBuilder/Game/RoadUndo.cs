@@ -10,14 +10,25 @@ namespace GridRoadBuilder.Game
     internal sealed class SegmentSnapshot
     {
         internal readonly NetSegment Road;
+        private const NetSegment.Flags2 ZoneMask = NetSegment.Flags2.ZoneNone | NetSegment.Flags2.ZoneBoth;
         private readonly NetInfo _info;
+        private readonly TreeInfo _trees;
+        private readonly string _customName;
         private readonly ZoneBlock[] _zones;
 
-        internal SegmentSnapshot(NetSegment road)
+        internal SegmentSnapshot(ushort id, NetSegment road)
         {
             Road = road;
             _info = road.Info;
+            _trees = road.TreeInfo;
+            _customName = CustomName(id,road);
             _zones = Blocks(road).Select(Block).ToArray();
+        }
+
+        private static string CustomName(ushort id, NetSegment road)
+        {
+            if ((road.m_flags & NetSegment.Flags.CustomName) == 0) return null;
+            return Singleton<InstanceManager>.instance.GetName(new InstanceID { NetSegment = id });
         }
 
         internal static ushort[] Blocks(NetSegment s)
@@ -30,11 +41,13 @@ namespace GridRoadBuilder.Game
             return id == 0 ? default(ZoneBlock) : Singleton<ZoneManager>.instance.m_blocks.m_buffer[id];
         }
 
-        internal bool Matches(NetSegment current)
+        internal bool Matches(ushort id, NetSegment current)
         {
             if ((current.m_flags & NetSegment.Flags.Created) == 0 || current.m_buildIndex != Road.m_buildIndex ||
                 current.m_modifiedIndex != Road.m_modifiedIndex || current.Info != _info ||
                 current.m_startNode != Road.m_startNode || current.m_endNode != Road.m_endNode ||
+                (current.m_flags2 & ZoneMask) != (Road.m_flags2 & ZoneMask) ||
+                current.TreeInfo != _trees || CustomName(id,current) != _customName ||
                 (current.m_flags & NetSegment.Flags.Invert) != (Road.m_flags & NetSegment.Flags.Invert) ||
                 (current.m_startDirection - Road.m_startDirection).sqrMagnitude > .0001f ||
                 (current.m_endDirection - Road.m_endDirection).sqrMagnitude > .0001f) return false;
@@ -47,16 +60,40 @@ namespace GridRoadBuilder.Game
             return true;
         }
 
+        internal bool Create(NetManager net, SimulationManager sim, out ushort id, ushort a, ushort b,
+            Vector3 start, Vector3 end, uint build, uint modified)
+        {
+            // RoadAI 在 CreateSegment 内按工具当前的分区开关创建地块，事后改标记无法补回缺少的一侧。
+            var previous = NetTool.m_zoneGridFlags;
+            var zoning = Road.m_flags2 & ZoneMask;
+            try
+            {
+                NetTool.m_zoneGridFlags = zoning == 0 ? NetSegment.Flags2.ZoneBoth : zoning;
+                if (!net.CreateSegment(out id, ref sim.m_randomizer, _info, _trees, a, b, start, end,
+                    build, modified, (Road.m_flags & NetSegment.Flags.Invert) != 0)) return false;
+            }
+            finally { NetTool.m_zoneGridFlags = previous; }
+
+            var segments = net.m_segments.m_buffer;
+            segments[id].m_nameSeed = Road.m_nameSeed;
+            segments[id].m_condition = Road.m_condition;
+            segments[id].m_wetness = Road.m_wetness;
+            if (_customName != null)
+            {
+                segments[id].m_flags |= NetSegment.Flags.CustomName;
+                Singleton<InstanceManager>.instance.SetName(new InstanceID { NetSegment = id }, _customName);
+            }
+            return true;
+        }
+
         internal ushort Restore(NetManager net, SimulationManager sim)
         {
             ushort id = 0;
             try
             {
-                if (!net.CreateSegment(out id, ref sim.m_randomizer, _info, Road.m_startNode, Road.m_endNode,
-                    Road.m_startDirection, Road.m_endDirection, Road.m_buildIndex, Road.m_modifiedIndex,
-                    (Road.m_flags & NetSegment.Flags.Invert) != 0))
+                if (!Create(net, sim, out id, Road.m_startNode, Road.m_endNode,
+                    Road.m_startDirection, Road.m_endDirection, Road.m_buildIndex, Road.m_modifiedIndex))
                     throw new InvalidOperationException("没有足够的路段容量或端点连接位来恢复原路");
-                net.m_segments.m_buffer[id].m_nameSeed = Road.m_nameSeed;
                 net.m_segments.m_buffer[id].m_flags2 = Road.m_flags2;
                 var ids = Blocks(net.m_segments.m_buffer[id]);
                 for (int i = 0; i < ids.Length; i++)
@@ -144,7 +181,7 @@ namespace GridRoadBuilder.Game
             foreach (var id in SegmentIds.Concat(Replacements))
             {
                 var seg = net.m_segments.m_buffer[id];
-                _created.Add(id, new SegmentSnapshot(seg));
+                _created.Add(id, new SegmentSnapshot(id,seg));
                 _nodes[seg.m_startNode] = net.m_nodes.m_buffer[seg.m_startNode];
                 _nodes[seg.m_endNode] = net.m_nodes.m_buffer[seg.m_endNode];
             }
@@ -167,10 +204,10 @@ namespace GridRoadBuilder.Game
         {
             foreach (var edit in ZoneEdits) edit.Validate();
             foreach (var item in _created)
-                if (!item.Value.Matches(net.m_segments.m_buffer[item.Key]))
+                if (!item.Value.Matches(item.Key,net.m_segments.m_buffer[item.Key]))
                     throw new InvalidOperationException("路段或分区已更改，保留现状");
             foreach (var restored in _restored)
-                if (!Originals[restored.Key].Matches(net.m_segments.m_buffer[restored.Value]))
+                if (!Originals[restored.Key].Matches(restored.Value,net.m_segments.m_buffer[restored.Value]))
                     throw new InvalidOperationException("已恢复的路段发生变化");
             foreach (var item in _nodes)
             {

@@ -188,13 +188,24 @@ public struct NetNode
     public int CountSegments() => Links.Count;
     public ushort GetSegment(int i) => i<Links.Count?Links[i]:(ushort)0;
 }
+public class TreeInfo { }
+public static class NetTool { [ThreadStatic] public static NetSegment.Flags2 m_zoneGridFlags; }
+public struct InstanceID { public ushort NetSegment; }
+public class InstanceManager
+{
+    private readonly Dictionary<ushort,string> names=new Dictionary<ushort,string>();
+    public string GetName(InstanceID id) => names.TryGetValue(id.NetSegment,out string name)?name:null;
+    public void SetName(InstanceID id,string value) => names[id.NetSegment]=value;
+}
 public struct NetSegment
 {
-    public enum Flags { Created=1, Invert=16 }
+    public enum Flags { Created=1, Invert=16, CustomName=134217728 }
     public Flags m_flags;
     public uint m_buildIndex, m_modifiedIndex;
     public ushort m_nameSeed;
-    public enum Flags2 { ZoneNone=32, ZoneBoth=192 }
+    public enum Flags2 { ZoneNone=32, ZoneLeft=64, ZoneRight=128, ZoneBoth=192, BollardEnterStart=2 }
+    public TreeInfo TreeInfo;
+    public byte m_condition,m_wetness;
     public Flags2 m_flags2;
     public NetInfo Info;
     public Vector3 m_startDirection, m_endDirection;
@@ -231,6 +242,8 @@ public class NetManager
         return true;
     }
     public bool CreateSegment(out ushort id,ref int rng,NetInfo info,ushort a,ushort b,Vector3 da,Vector3 db,uint build,uint modified,bool invert)
+        => CreateSegment(out id,ref rng,info,null,a,b,da,db,build,modified,invert);
+    public bool CreateSegment(out ushort id,ref int rng,NetInfo info,TreeInfo trees,ushort a,ushort b,Vector3 da,Vector3 db,uint build,uint modified,bool invert)
     {
         id=m_segments.Free();
         bool fail=++SegmentAttempts==FailSegment;
@@ -239,7 +252,13 @@ public class NetManager
         m_nodes.m_buffer[a].Links.Add(id);
         m_nodes.m_buffer[b].Links.Add(id);
         m_segments.m_buffer[id]=new NetSegment { m_flags=NetSegment.Flags.Created|(invert?NetSegment.Flags.Invert:0),
+            m_flags2=NetTool.m_zoneGridFlags,TreeInfo=trees,
             m_startNode=a,m_endNode=b,m_startDirection=da,m_endDirection=db,Info=info,m_buildIndex=build,m_modifiedIndex=modified };
+        if(NetTool.m_zoneGridFlags==NetSegment.Flags2.ZoneNone)
+        {
+            if(fail) throw new Exception("模拟路段初始化异常");
+            return true;
+        }
         var blocks=ColossalFramework.Singleton<ZoneManager>.instance.m_blocks;
         ushort block=blocks.Free();
         blocks.m_buffer[block]=new ZoneBlock { m_flags=1, RowCount=4, m_position=BlockOrigin, m_segment=id,m_buildIndex=build };
@@ -257,6 +276,7 @@ public class NetManager
             if (!keep && m_nodes.m_buffer[n].CountSegments()==0) ReleaseNode(n);
         }
         ColossalFramework.Singleton<ZoneManager>.instance.m_blocks.m_buffer[seg.m_blockStartLeft]=default(ZoneBlock);
+        ColossalFramework.Singleton<InstanceManager>.instance.SetName(new InstanceID { NetSegment=id },null);
         m_segments.m_buffer[id]=default(NetSegment);
     }
     public void ReleaseNode(ushort id)

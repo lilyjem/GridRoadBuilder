@@ -23,6 +23,8 @@ namespace GridRoadBuilder.Tests.Simulation
             Singleton<GameAreaManager>.instance = new GameAreaManager();
             Singleton<TerrainManager>.instance = new TerrainManager();
             Singleton<ZoneManager>.instance = new ZoneManager();
+            Singleton<InstanceManager>.instance = new InstanceManager();
+            NetTool.m_zoneGridFlags=NetSegment.Flags2.ZoneBoth;
         }
 
         private GridValidationResult Preview(bool connect = true)

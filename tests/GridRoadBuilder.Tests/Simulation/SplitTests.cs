@@ -1,4 +1,6 @@
 using GridRoadBuilder.Core;
+using GridRoadBuilder.Game;
+using ColossalFramework;
 using UnityEngine;
 using Xunit;
 
@@ -37,6 +39,74 @@ namespace GridRoadBuilder.Tests.Simulation
                 Assert.Equal(2,end.y,2);
             }
             Assert.Equal(2,start);
+        }
+
+        [Fact]
+        public void SplitPreservesStreetIdentityAndZoningEvenWhenToolHasZoningOff()
+        {
+            NetTool.m_zoneGridFlags=NetSegment.Flags2.ZoneLeft;
+            ushort id=Along(-40,120);
+            var segments=net.m_segments.m_buffer;
+            segments[id].m_flags2|=NetSegment.Flags2.BollardEnterStart;
+            segments[id].m_flags|=NetSegment.Flags.CustomName;
+            segments[id].m_nameSeed=42;
+            segments[id].m_condition=71;
+            var trees=segments[id].TreeInfo=new TreeInfo();
+            var names=Singleton<InstanceManager>.instance;
+            names.SetName(new InstanceID { NetSegment=id },"滨江路");
+            Blocks[segments[id].m_blockStartLeft].SetZone(2,1,ItemClass.Zone.Office);
+            NetTool.m_zoneGridFlags=NetSegment.Flags2.ZoneNone;
+            Assert.True(Build());
+            var record=(RoadBuildRecord)history.Peek();
+            Assert.Equal(3,record.Replacements.Count);
+            foreach(ushort piece in record.Replacements)
+            {
+                Assert.Equal(NetSegment.Flags2.ZoneLeft,segments[piece].m_flags2);
+                Assert.NotEqual(0,segments[piece].m_blockStartLeft);
+                Assert.NotEqual(0UL,Blocks[segments[piece].m_blockStartLeft].m_valid);
+                Assert.Equal(42,segments[piece].m_nameSeed);
+                Assert.Equal(71,segments[piece].m_condition);
+                Assert.Same(trees,segments[piece].TreeInfo);
+                Assert.True((segments[piece].m_flags & NetSegment.Flags.CustomName)!=0);
+                Assert.Equal("滨江路",names.GetName(new InstanceID { NetSegment=piece }));
+            }
+            foreach(ushort created in record.SegmentIds)
+                Assert.Equal(NetSegment.Flags2.ZoneNone,segments[created].m_flags2);
+            Assert.True(Undo());
+            ushort restored=(ushort)System.Array.FindIndex(segments,s=>s.m_flags!=0);
+            Assert.Equal("滨江路",names.GetName(new InstanceID { NetSegment=restored }));
+            Assert.Same(trees,segments[restored].TreeInfo);
+            Assert.Equal(NetSegment.Flags2.ZoneLeft|NetSegment.Flags2.BollardEnterStart,segments[restored].m_flags2);
+            Assert.Equal(ItemClass.Zone.Office,Blocks[segments[restored].m_blockStartLeft].GetZone(2,1));
+            Assert.Equal(NetSegment.Flags2.ZoneNone,NetTool.m_zoneGridFlags);
+        }
+
+        [Fact]
+        public void FailedSplitRestoresTheToolsZoningChoice()
+        {
+            ushort id=Along(-40,120);
+            NetTool.m_zoneGridFlags=NetSegment.Flags2.ZoneRight;
+            net.FailSegment=net.SegmentAttempts+2;
+            net.ThrowAfterAllocation=true;
+            Assert.False(Build());
+            Assert.Equal(NetSegment.Flags2.ZoneRight,NetTool.m_zoneGridFlags);
+            Assert.Equal(NetSegment.Flags2.ZoneBoth,net.m_segments.m_buffer[id].m_flags2);
+            Assert.Equal(2u,net.m_segments.ItemCount());
+        }
+
+        [Fact]
+        public void UndoProtectsLaterCustomNameAndZoningChanges()
+        {
+            Assert.True(Build());
+            var segments=net.m_segments.m_buffer;
+            ushort id=history.Peek().SegmentIds[0];
+            segments[id].m_flags2=NetSegment.Flags2.ZoneLeft;
+            Assert.False(Undo());
+            segments[id].m_flags2=NetSegment.Flags2.ZoneBoth;
+            segments[id].m_flags|=NetSegment.Flags.CustomName;
+            Singleton<InstanceManager>.instance.SetName(new InstanceID { NetSegment=id },"新路名");
+            Assert.False(Undo());
+            Assert.Equal(5u,net.m_segments.ItemCount());
         }
 
         [Fact]
