@@ -321,10 +321,10 @@ namespace GridRoadBuilder.Core
             Vec2 p0,
             Vec2 p1,
             IList<ExistingRoadSegment> existingSegments,
-            float toleranceMeters = 3.5f)
+            float toleranceMeters = 3.5f, List<RoadCoverage> scratch = null)
         {
             if (existingSegments == null || existingSegments.Count == 0) return false;
-            return RoadCoverage.Full(RoadCoverage.Measure(p0, p1, existingSegments, toleranceMeters),
+            return RoadCoverage.Full(RoadCoverage.Measure(p0, p1, existingSegments, toleranceMeters, scratch: scratch),
                 Vec2.Distance(p0, p1));
         }
 

@@ -135,8 +135,8 @@ namespace GridRoadBuilder.Core
         private readonly List<CircleObstacle> _buildings = new List<CircleObstacle>();
         private readonly List<int> _buildingVisitStamp = new List<int>();
 
-        private readonly Dictionary<long, List<int>> _roadGrid = new Dictionary<long, List<int>>();
-        private readonly Dictionary<long, List<int>> _buildingGrid = new Dictionary<long, List<int>>();
+        private readonly SpatialBuckets _roadGrid = new SpatialBuckets();
+        private readonly SpatialBuckets _buildingGrid = new SpatialBuckets();
         private int _queryStamp;
 
         public int RoadCount
@@ -182,7 +182,7 @@ namespace GridRoadBuilder.Core
             {
                 for (int cz = minZ; cz <= maxZ; cz++)
                 {
-                    InsertIndex(_roadGrid, PackKey(cx, cz), idx);
+                    _roadGrid.Add(cx, cz, idx);
                 }
             }
         }
@@ -207,7 +207,7 @@ namespace GridRoadBuilder.Core
             {
                 for (int cz = minZ; cz <= maxZ; cz++)
                 {
-                    InsertIndex(_buildingGrid, PackKey(cx, cz), idx);
+                    _buildingGrid.Add(cx, cz, idx);
                 }
             }
         }
@@ -244,11 +244,9 @@ namespace GridRoadBuilder.Core
             {
                 for (int cz = minZ; cz <= maxZ; cz++)
                 {
-                    long key = PackKey(cx, cz);
-
                     List<int> roadIndices;
                     if ((flags & SegmentCollisionFlags.RoadOverlap) == 0 &&
-                        _roadGrid.TryGetValue(key, out roadIndices))
+                        _roadGrid.TryGet(cx, cz, out roadIndices))
                     {
                         for (int i = 0; i < roadIndices.Count; i++)
                         {
@@ -272,7 +270,7 @@ namespace GridRoadBuilder.Core
 
                     List<int> buildingIndices;
                     if ((flags & SegmentCollisionFlags.BuildingOverlap) == 0 &&
-                        _buildingGrid.TryGetValue(key, out buildingIndices))
+                        _buildingGrid.TryGet(cx, cz, out buildingIndices))
                     {
                         for (int i = 0; i < buildingIndices.Count; i++)
                         {
@@ -336,24 +334,5 @@ namespace GridRoadBuilder.Core
             return (int)Math.Floor(coord / CellSize);
         }
 
-        private static long PackKey(int cx, int cz)
-        {
-            unchecked
-            {
-                return (((long)cx) << 32) | (uint)cz;
-            }
-        }
-
-        private static void InsertIndex(Dictionary<long, List<int>> grid, long key, int index)
-        {
-            List<int> list;
-            if (!grid.TryGetValue(key, out list))
-            {
-                list = new List<int>();
-                grid[key] = list;
-            }
-
-            list.Add(index);
-        }
     }
 }

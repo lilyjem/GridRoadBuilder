@@ -85,7 +85,7 @@ namespace GridRoadBuilder.Core
         internal GridEdges Edges;
         public Vec2[] Boundary;
         internal ushort[] EnclosingRoads;
-        internal Vec2 EnclosurePoint;
+        internal Vec2 EnclosurePoint = Vec2.Zero;
         public int ShortSegments;
         public Vec2 CornerA;
         public Vec2 CornerB;

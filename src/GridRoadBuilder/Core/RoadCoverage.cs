@@ -12,9 +12,11 @@ namespace GridRoadBuilder.Core
         private const float Epsilon = .01f;
 
         public static List<RoadCoverage> Measure(Vec2 a, Vec2 b, IList<ExistingRoadSegment> roads,
-            float tolerance, float startHeight = float.NaN, float endHeight = float.NaN, List<ushort> matched = null)
+            float tolerance, float startHeight = float.NaN, float endHeight = float.NaN, List<ushort> matched = null,
+            List<RoadCoverage> scratch = null)
         {
-            var intervals = new List<RoadCoverage>();
+            var intervals = scratch ?? new List<RoadCoverage>();
+            intervals.Clear();
             float length = Vec2.Distance(a, b);
             if (roads == null || length <= Epsilon) return intervals;
             Vec2 axis = (b - a) / length;
@@ -78,6 +80,8 @@ namespace GridRoadBuilder.Core
         public static GridPlan Subdivide(GridPlan source, SpatialCandidates<ExistingRoadSegment> roads, Func<Vec2, float> height)
         {
             var plan = source.CopyLayout();
+            var intervals = new List<RoadCoverage>();
+            var cuts = new List<float>();
             foreach (var seg in source.Segments)
             {
                 Vec2 a = source.Nodes[seg.StartNodeIndex].Position, b = source.Nodes[seg.EndNodeIndex].Position;
@@ -90,8 +94,8 @@ namespace GridRoadBuilder.Core
                     plan.Segments.Add(direct);
                     continue;
                 }
-                var coverage = Measure(a, b, nearby, 1.5f, height(a), height(b));
-                var cuts = new List<float>();
+                var coverage = Measure(a, b, nearby, 1.5f, height(a), height(b), scratch: intervals);
+                cuts.Clear();
                 float cursor = 0;
                 bool unsafeGap = false;
                 foreach (var interval in coverage)

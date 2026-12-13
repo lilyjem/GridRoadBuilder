@@ -235,6 +235,8 @@ namespace GridRoadBuilder.Game
     {
 
         private readonly Dictionary<ushort, RoadCurve> _curves = new Dictionary<ushort, RoadCurve>();
+        private readonly HashSet<ushort> _seenRoadNodes = new HashSet<ushort>();
+        private readonly List<RoadCoverage> _coverage = new List<RoadCoverage>();
         private readonly ObstacleSpatialIndex _spatialIndex = new ObstacleSpatialIndex();
         private readonly SpatialCandidates<ExistingRoadNode> _existingRoadNodes = new SpatialCandidates<ExistingRoadNode>();
         private readonly SpatialCandidates<ExistingRoadSegment> _existingRoadSegments = new SpatialCandidates<ExistingRoadSegment>();
@@ -281,6 +283,7 @@ namespace GridRoadBuilder.Game
             _water = null;
             _lastFace = null;
             _curves.Clear();
+            _seenRoadNodes.Clear();
             _spatialIndex.Clear();
             _existingRoadNodes.Clear();
             _existingRoadSegments.Clear();
@@ -288,8 +291,6 @@ namespace GridRoadBuilder.Game
             NetManager nm = Singleton<NetManager>.instance;
             if (nm != null)
             {
-                HashSet<ushort> seenRoadNodes = new HashSet<ushort>();
-
                 for (ushort s = 1; s < nm.m_segments.m_size; s++)
                 {
                     NetSegment seg = nm.m_segments.m_buffer[s];
@@ -346,7 +347,7 @@ namespace GridRoadBuilder.Game
                         previous = next;
                     }
 
-                    if ((startNode.m_flags & NetNode.Flags.Underground) == 0 && seenRoadNodes.Add(startId))
+                    if ((startNode.m_flags & NetNode.Flags.Underground) == 0 && _seenRoadNodes.Add(startId))
                     {
                         _existingRoadNodes.Add(new ExistingRoadNode
                         {
@@ -357,7 +358,7 @@ namespace GridRoadBuilder.Game
                         }, p0, p0, 0);
                     }
 
-                    if ((endNode.m_flags & NetNode.Flags.Underground) == 0 && seenRoadNodes.Add(endId))
+                    if ((endNode.m_flags & NetNode.Flags.Underground) == 0 && _seenRoadNodes.Add(endId))
                     {
                         _existingRoadNodes.Add(new ExistingRoadNode
                         {
@@ -610,7 +611,8 @@ namespace GridRoadBuilder.Game
                     var axis = (plan.Nodes[b].Position - plan.Nodes[a].Position).Normalized;
                     if (Math.Abs(Vec2.Cross(da, axis)) <= 1.5f || (da - db).LengthSq > 2.25f) continue;
                     if (!GridAutomation.IsSegmentCoveredByExistingRoad(result.SnappedPositions[a],
-                        result.SnappedPositions[b], _existingRoadSegments.Query(result.SnappedPositions[a],result.SnappedPositions[b],1.5f), 1.5f)) continue;
+                        result.SnappedPositions[b], _existingRoadSegments.Query(result.SnappedPositions[a],result.SnappedPositions[b],1.5f),
+                        1.5f, _coverage)) continue;
                     foreach (int n in new[] { a, b })
                     {
                         result.SnappedNodeIds[n] = result.SplitTargetSegmentIds[n] = 0;
@@ -760,7 +762,7 @@ namespace GridRoadBuilder.Game
                 }
                 var nearby = autoConnectRoads ? _existingRoadSegments.Query(p0,p1,1.5f) : null;
                 if (nearby != null && nearby.Count > 0 && RoadCoverage.Full(RoadCoverage.Measure(p0, p1, nearby, 1.5f,
-                    result.NodeHeights[seg.StartNodeIndex], result.NodeHeights[seg.EndNodeIndex], matched), Vec2.Distance(p0, p1)))
+                    result.NodeHeights[seg.StartNodeIndex], result.NodeHeights[seg.EndNodeIndex], matched, _coverage), Vec2.Distance(p0, p1)))
                 {
                     foreach (ushort id in matched)
                         if (!result.ReusedRoads.TryGetValue(id, out var tier) || tier < seg.Tier) result.ReusedRoads[id] = seg.Tier;

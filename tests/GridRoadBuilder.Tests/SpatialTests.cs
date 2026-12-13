@@ -36,6 +36,56 @@ namespace GridRoadBuilder.Tests
         }
 
         [Fact]
+        public void ReusedIntervalBufferIsResetBetweenCoveredAndUncoveredEdges()
+        {
+            var scratch = new List<RoadCoverage>();
+            var roads = new[] { new ExistingRoadSegment { StartPos=Vec2.Zero,EndPos=new Vec2(80,0) } };
+            bool Covered(int z) => GridAutomation.IsSegmentCoveredByExistingRoad(
+                new Vec2(0,z),new Vec2(80,z),roads,1.5f,scratch);
+            Assert.True(Covered(0));
+            Assert.False(Covered(8));
+            long before=System.GC.GetAllocatedBytesForCurrentThread();
+            int count=0;
+            for(int i=0;i<256;i++)
+                if(Covered((i%2)*8)) count++;
+            long allocated=System.GC.GetAllocatedBytesForCurrentThread()-before;
+            Assert.Equal(128,count);
+            Assert.True(allocated<1024,$"重复覆盖查询分配了 {allocated} 字节");
+        }
+
+        [Fact]
+        public void RebuildingSameSizeIndexesReusesStorageAndDropsPreviousCells()
+        {
+            var candidates=new SpatialCandidates<int>();
+            var obstacles=new ObstacleSpatialIndex();
+            void Populate(int offset)
+            {
+                candidates.Clear();
+                obstacles.Clear();
+                for(int i=0;i<512;i++)
+                {
+                    var a=new Vec2(offset+i%32*128,i/32*128);
+                    var b=a+new Vec2(80,0);
+                    candidates.Add(i,a,b,8);
+                    obstacles.AddRoadSegment(a,b,8);
+                    obstacles.AddBuilding(a,12);
+                }
+            }
+            Populate(-4096);
+            Populate(-4096);
+            long before=System.GC.GetAllocatedBytesForCurrentThread();
+            Populate(0);
+            long allocated=System.GC.GetAllocatedBytesForCurrentThread()-before;
+            var old=new Vec2(-4096,0);
+            Assert.Empty(candidates.Query(old,old,16));
+            Assert.Equal(SegmentCollisionFlags.None,obstacles.CheckSegmentCollision(old,old+new Vec2(24,0),8));
+            Assert.Equal(new[]{0},candidates.Query(Vec2.Zero,Vec2.Zero,8));
+            Assert.Equal(SegmentCollisionFlags.RoadOverlap|SegmentCollisionFlags.BuildingOverlap,
+                obstacles.CheckSegmentCollision(Vec2.Zero,new Vec2(24,0),8));
+            Assert.True(allocated<1024,$"预热后的同规模重建分配了 {allocated} 字节");
+        }
+
+        [Fact]
         public void LocalCandidatesMatchBruteForceForNegativeCoordinatesAndLongSegments()
         {
             var index=new SpatialCandidates<ExistingRoadSegment>();
