@@ -138,11 +138,10 @@ namespace GridRoadBuilder.Game
         public int ReusedSegmentCount;
         internal WaterPlan Pipes;
         public int EstimatedCost;
-        private long _maintenance;
+        private long _weeklyMaintenanceCents;
         private bool _maintenanceUnavailable;
 
-        // 与一代 LocaleFormatter.FormatUpkeep 使用相同的每周换算系数，最后统一舍入。
-        public decimal? WeeklyMaintenance => _maintenanceUnavailable ? (decimal?)null : _maintenance * .0016m;
+        public decimal? WeeklyMaintenance => _maintenanceUnavailable ? (decimal?)null : _weeklyMaintenanceCents / 100m;
         public string MaintenanceText => WeeklyMaintenance.HasValue
             ? string.Format("预计新增维护 ₡{0:N2}/周", WeeklyMaintenance.Value)
             : "维护费未知（道路未提供有效费率）";
@@ -154,7 +153,8 @@ namespace GridRoadBuilder.Game
             {
                 int cost = road != null && road.m_netAI != null ? road.m_netAI.GetMaintenanceCost(start, end) : -1;
                 if (cost < 0) _maintenanceUnavailable = true;
-                else _maintenance += cost;
+                // PlayerNetAI.SimulationStep 按路段分 16 次扣款，整周合计向下取整到分。
+                else _weeklyMaintenanceCents += cost * 16L / 100;
             }
             catch (Exception) { _maintenanceUnavailable = true; }
         }

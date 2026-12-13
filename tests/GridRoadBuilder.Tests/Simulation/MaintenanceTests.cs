@@ -17,6 +17,27 @@ namespace GridRoadBuilder.Tests.Simulation
         }
 
         [Fact]
+        public void WeeklyEstimateMatchesSixteenIntegerBillingsPerSegment()
+        {
+            // 每条路 10 格，单段费率 110。15 次各计 1 分，另一次计 2 分。
+            road.m_netAI.MaintenancePerCell=11;
+            Assert.Equal(.68m,Preview().WeeklyMaintenance);
+            Along(0,80);
+            Assert.Equal(.51m,Preview().WeeklyMaintenance);
+        }
+
+        [Fact]
+        public void ConnectorHasItsOwnFractionalMaintenanceCharge()
+        {
+            road.m_netAI.MaintenancePerCell=11;
+            Existing(new Vector3(-32,0,0),new Vector3(-112,0,0),new Vector3(-1,0,0),new Vector3(1,0,0));
+            var preview=Preview();
+            Assert.Single(preview.AutoConnectors);
+            // 4 格接路线单独计 7 分。
+            Assert.Equal(.75m,preview.WeeklyMaintenance);
+        }
+
+        [Fact]
         public void ExtraLinkChangesWeeklyEstimate()
         {
             Existing(new Vector3(-32,0,0),new Vector3(-112,0,0),new Vector3(-1,0,0),new Vector3(1,0,0));
