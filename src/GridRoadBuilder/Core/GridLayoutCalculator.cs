@@ -89,7 +89,7 @@ namespace GridRoadBuilder.Core
                 UOffsets = uOffsets.ToArray(), VOffsets = vOffsets.ToArray(),
                 Transposed = spec.Transposed, SharedEdge = spec.SharedOffsets != null,
                 Edges = spec.IncludePerimeter ? spec.Edges : GridEdges.None,
-                Mix = spec.Mix,
+                Pattern = spec.Pattern, Mix = spec.Mix,
                 Pipes = spec.Pipes, Traffic = spec.Traffic, Reverse = spec.Reverse,
                 AxisU = axisU,
                 AxisV = axisV,
@@ -106,6 +106,8 @@ namespace GridRoadBuilder.Core
                 CornerC = pointA + axisU * length + signedAxisV * width,
                 CornerD = pointA + signedAxisV * width
             };
+
+            if (spec.Pattern != LayoutKind.Cross) return new BranchLayout(plan,spec).Build();
 
             int[,] intersectionIds = new int[colCount, rowCount];
             for (int c = 0; c < colCount; c++)

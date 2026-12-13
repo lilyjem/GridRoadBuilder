@@ -54,6 +54,7 @@ namespace GridRoadBuilder.Core
                 spec.BlocksZ = settings.BlocksX;
                 spec.SpacingZCells = settings.SpacingXCells;
                 spec.SwapAxes = !settings.SwapAxes;
+                spec.MainAlongV = !settings.MainAlongV;
                 spec.CollectorEveryColumn = settings.CollectorEveryRow;
                 spec.CollectorEveryRow = settings.CollectorEveryColumn;
             }

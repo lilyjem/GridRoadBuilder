@@ -7,6 +7,7 @@ namespace GridRoadBuilder.Core
         public int Index;
         internal GridNode Copy() => (GridNode)MemberwiseClone();
         public Vec2 Position;
+        public bool IntendedEnd;
         public bool IsIntersection;
         public int ColIndex;
         public int RowIndex;
@@ -56,6 +57,7 @@ namespace GridRoadBuilder.Core
         }
 
         public ZoneMix Mix = ZoneMix.Default;
+        public LayoutKind Pattern;
         public bool Pipes;
         public TrafficPattern Traffic;
         public bool Reverse;

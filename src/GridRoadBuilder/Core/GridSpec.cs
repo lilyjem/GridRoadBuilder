@@ -30,6 +30,9 @@ namespace GridRoadBuilder.Core
         public Vec2 WidthPointC;
         public GridFit Fit;
         public ZoneMix Mix = ZoneMix.Default;
+        public bool MainAlongV;
+        public int Stagger = 32, BranchCells = 10;
+        public LayoutKind Pattern;
         public bool Pipes;
         public TrafficPattern Traffic;
         public bool Reverse;

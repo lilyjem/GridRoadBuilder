@@ -846,6 +846,14 @@ namespace GridRoadBuilder.Tool
                     {
                         DrawCircleXZ(overlay, tm, cameraInfo, nodeXZ, 12f, connectorColor);
                     }
+                    else if (_currentValidation?.UnexpectedEnds != null && _currentValidation.UnexpectedEnds[i])
+                    {
+                        DrawCircleXZ(overlay, tm, cameraInfo, nodeXZ, 16f, errorColor);
+                    }
+                    else if (node.IntendedEnd)
+                    {
+                        DrawCircleXZ(overlay, tm, cameraInfo, nodeXZ, 14f, new Color(1f,.72f,.12f,.96f));
+                    }
                     else if (node.IsIntersection)
                     {
                         DrawCircleXZ(overlay, tm, cameraInfo, nodeXZ, interWidth * 0.65f, accentColor);
@@ -1007,6 +1015,10 @@ namespace GridRoadBuilder.Tool
                 WidthPointC = _stateMachine.HoverPoint,
                 SpacingXCells = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value),
                 SpacingZCells = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value),
+                Pattern = (LayoutKind)Mathf.Clamp(ModSettings.Pattern.value, 0, 3),
+                BranchCells = ModSettings.BranchCells.value,
+                MainAlongV = ModSettings.MainAlongV.value,
+                Stagger = ModSettings.Stagger.value,
                 Pipes = ModSettings.Pipes.value,
                 Mix = ModSettings.Mix,
                 Edges = ModSettings.Edges,

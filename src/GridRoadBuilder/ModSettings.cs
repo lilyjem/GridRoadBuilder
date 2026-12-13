@@ -89,6 +89,8 @@ namespace GridRoadBuilder
         {
             return new LayoutPreset
             {
+                Pattern = (LayoutKind)Pattern.value, BranchCells = BranchCells.value,
+                Stagger = Stagger.value, MainAlongV = MainAlongV.value,
                 Name = name, Pipes = Pipes.value, Arterial = catalog.PerimeterRoad?.name, Collector = catalog.CollectorRoad?.name,
                 Local = catalog.InteriorRoad?.name, X = SpacingXCells.value, Z = SpacingZCells.value,
                 Rows = CollectorEveryRow.value, Columns = CollectorEveryColumn.value, Access = LocalAccessEvery.value,
@@ -105,6 +107,10 @@ namespace GridRoadBuilder
         internal static void Apply(LayoutPreset preset)
         {
             preset.Validate();
+            Pattern.value = (int)preset.Pattern;
+            BranchCells.value = preset.BranchCells;
+            Stagger.value = preset.Stagger;
+            MainAlongV.value = preset.MainAlongV;
             Pipes.value = preset.Pipes;
             SpacingXCells.value = preset.X;
             SpacingZCells.value = preset.Z;
@@ -177,6 +183,10 @@ namespace GridRoadBuilder
         public static ZoneMix Mix => new ZoneMix(ZonePercent[0].value, ZonePercent[1].value, ZonePercent[2].value,
             ZonePercent[3].value, ZonePercent[4].value);
 
+        public static readonly SavedInt Pattern = new SavedInt("GridRoadBuilder_Pattern", SettingsFileName, 0, true);
+        public static readonly SavedInt BranchCells = new SavedInt("GridRoadBuilder_BranchCells", SettingsFileName, 10, true);
+        public static readonly SavedInt Stagger = new SavedInt("GridRoadBuilder_Stagger", SettingsFileName, 32, true);
+        public static readonly SavedBool MainAlongV = new SavedBool("GridRoadBuilder_MainAlongV", SettingsFileName, false, true);
         public static readonly SavedBool AdvancedEdit = new SavedBool("GridRoadBuilder_AdvancedEdit", SettingsFileName, false, true);
         public static readonly SavedBool Pipes = new SavedBool("GridRoadBuilder_Pipes", SettingsFileName, false, true);
         public static readonly SavedBool Continuous = new SavedBool("GridRoadBuilder_Continuous", SettingsFileName, false, true);

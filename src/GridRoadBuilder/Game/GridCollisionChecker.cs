@@ -162,6 +162,7 @@ namespace GridRoadBuilder.Game
         public bool CapacityExceeded;
         public bool CanAfford = true;
         internal string BoundaryError;
+        internal bool[] UnexpectedEnds;
         public string SummaryText = string.Empty;
 
         public string ConflictNear(Vec2 point, bool block)
@@ -922,6 +923,31 @@ namespace GridRoadBuilder.Game
                     if (result.NeedNode[i] && (roads.Contains(result.SplitTargetSegmentIds[i]) ||
                         endpoints.Contains(result.SnappedNodeIds[i]))) { connected = true; break; }
                 if (!connected) result.BoundaryError = "没有可用的外围接入口，请调整角度或间距";
+            }
+            if (plan.Pattern != LayoutKind.Cross)
+            {
+                var degree = new int[nodeCount];
+                for (int i = 0; i < segCount; i++)
+                {
+                    if (result.SegmentFlags[i] != SegmentCollisionFlags.None) continue;
+                    var edge = plan.Segments[i];
+                    degree[edge.StartNodeIndex]++;
+                    degree[edge.EndNodeIndex]++;
+                    if (result.Directions[i] != 0 && !result.SegmentReuseExisting[i] &&
+                        (!edge.IsPerimeter || plan.Traffic != TrafficPattern.Loop))
+                        result.BoundaryError = "此布局内部需双向道路，外围单行道请选择外围循环";
+                }
+                foreach (var connection in result.AutoConnectors) degree[connection.GridNodeIndex]++;
+                result.UnexpectedEnds = new bool[nodeCount];
+                int intended = 0, broken = 0;
+                for (int i = 0; i < nodeCount; i++)
+                {
+                    if (degree[i] != 1 || result.SnappedNodeIds[i] != 0 || result.SplitTargetSegmentIds[i] != 0) continue;
+                    if (plan.Nodes[i].IntendedEnd) intended++;
+                    else { broken++; result.UnexpectedEnds[i] = true; }
+                }
+                if (intended > 0) result.SummaryText += " · 预期尽头 " + intended;
+                if (broken > 0) result.SummaryText = "意外断路 " + broken + " · " + result.SummaryText;
             }
             if (boundaryNote != null) result.SummaryText = boundaryNote + " · " + result.SummaryText;
             if (result.BoundaryError != null) result.SummaryText = result.BoundaryError;

@@ -180,6 +180,7 @@ namespace GridRoadBuilder.UI
                     _perimeterRoadDropDown.isEnabled = _interiorRoadDropDown.isEnabled = choices.Length > 0;
                 }
 
+                RefreshLayoutPage();
                 _advanced.text = ModSettings.AdvancedEdit.value ? "第三次点击锁定 · 开" : "第三次点击锁定 · 关";
                 _advanced.isEnabled = !_tool.Editing;
                 _pipeToggle.text = ModSettings.Pipes.value ? "自动铺设地下水管 · 开" : "自动铺设地下水管 · 关";
@@ -288,6 +289,10 @@ namespace GridRoadBuilder.UI
                         _metricsLabel.text = string.Format("{0}×{1} 街区 · {2:F0}×{3:F0}m · {4:F1}°\n需 {5} 节点 · {6} 路段（含临时替换）",
                             plan.Columns - 1, plan.Rows - 1, plan.LengthMeters, plan.WidthMeters, plan.RotationDegrees,
                             validation.RequiredNodes, validation.RequiredSegments);
+                        if (plan.Pattern != LayoutKind.Cross)
+                            _metricsLabel.text = string.Format("{0} · {1:F0}×{2:F0}m · {3:F1}°\n需 {4} 节点 · {5} 路段（含临时替换）",
+                                _pattern.items[(int)plan.Pattern], plan.LengthMeters, plan.WidthMeters, plan.RotationDegrees,
+                                validation.RequiredNodes, validation.RequiredSegments);
                         if (Math.Abs(plan.RemainderX) > .01f || Math.Abs(plan.RemainderZ) > .01f)
                             _metricsLabel.text += string.Format("\n最佳跨度余量  横 {0:+0.##;-0.##;0}m  纵 {1:+0.##;-0.##;0}m",
                                 plan.RemainderX, plan.RemainderZ);
@@ -302,7 +307,7 @@ namespace GridRoadBuilder.UI
                         }
                         else if (validation.BoundaryError != null)
                         {
-                            _costLabel.text = "边界或接入口无效 · 不施工";
+                            _costLabel.text = validation.BoundaryError;
                             _costLabel.textColor = new Color32(255, 100, 100, 255);
                         }
                         else if (validation.CapacityExceeded)
@@ -391,7 +396,7 @@ namespace GridRoadBuilder.UI
             title.text = "格网道路";
             title.tooltip = "Grid Road Builder v" + GridRoadBuilderMod.ModVersion;
             _pageSelector = CreateDropDown(101, 6, 138, 26);
-            _pageSelector.items = new[] { "基本绘制", "路网设置", "分区预览", "选区方式", "布局预设", "地下水管", "高级编辑" };
+            _pageSelector.items = new[] { "基本绘制", "路网设置", "分区预览", "选区方式", "布局预设", "地下水管", "高级编辑", "道路布局" };
             _pageSelector.selectedIndex = 0;
             _pageSelector.eventSelectedIndexChanged += (c, index) => ShowPage(index);
             title.textScale = 0.92f;
@@ -614,6 +619,8 @@ namespace GridRoadBuilder.UI
             pipeCost.height = 85;
             BeginPage();
             BuildEditorPage();
+            BeginPage();
+            BuildLayoutPage();
             _buildingPage = null;
             ShowPage(0);
 
