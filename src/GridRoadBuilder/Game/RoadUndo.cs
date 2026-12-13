@@ -11,6 +11,7 @@ namespace GridRoadBuilder.Game
     {
         internal readonly NetSegment Road;
         private const NetSegment.Flags2 ZoneMask = NetSegment.Flags2.ZoneNone | NetSegment.Flags2.ZoneBoth;
+        private const NetSegment.Flags EndpointMask = NetSegment.Flags.YieldStart | NetSegment.Flags.YieldEnd;
         private readonly NetInfo _info;
         private readonly TreeInfo _trees;
         private readonly string _customName;
@@ -47,6 +48,7 @@ namespace GridRoadBuilder.Game
                 current.m_modifiedIndex != Road.m_modifiedIndex || current.Info != _info ||
                 current.m_startNode != Road.m_startNode || current.m_endNode != Road.m_endNode ||
                 (current.m_flags2 & ZoneMask) != (Road.m_flags2 & ZoneMask) ||
+                (current.m_flags & EndpointMask) != (Road.m_flags & EndpointMask) ||
                 current.TreeInfo != _trees || CustomName(id,current) != _customName ||
                 (current.m_flags & NetSegment.Flags.Invert) != (Road.m_flags & NetSegment.Flags.Invert) ||
                 (current.m_startDirection - Road.m_startDirection).sqrMagnitude > .0001f ||
@@ -75,6 +77,10 @@ namespace GridRoadBuilder.Game
             finally { NetTool.m_zoneGridFlags = previous; }
 
             var segments = net.m_segments.m_buffer;
+            var inherited = NetSegment.Flags.Original;
+            if (a == Road.m_startNode) inherited |= NetSegment.Flags.YieldStart;
+            if (b == Road.m_endNode) inherited |= NetSegment.Flags.YieldEnd;
+            segments[id].m_flags |= Road.m_flags & inherited;
             segments[id].m_nameSeed = Road.m_nameSeed;
             segments[id].m_condition = Road.m_condition;
             segments[id].m_wetness = Road.m_wetness;

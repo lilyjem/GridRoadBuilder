@@ -53,6 +53,31 @@ namespace GridRoadBuilder.Game
             }
         }
 
+        internal ushort RoadNode(NetInfo info, Vector3 point, float terrain, SegmentSnapshot original = null)
+        {
+            ushort id = Node(info, point, original != null);
+            var nodes = _net.m_nodes.m_buffer;
+            bool split = original != null;
+            if (split)
+                nodes[id].m_flags |= nodes[original.Road.m_startNode].m_flags &
+                    nodes[original.Road.m_endNode].m_flags & NetNode.Flags.Original;
+
+            // CreateNode 只设置世界坐标，原版道路工具还会单独记录离地高度与贴地状态。
+            float elevation = point.y - terrain;
+            if (info.m_netAI.IsUnderground())
+            {
+                nodes[id].m_flags |= NetNode.Flags.Underground;
+                nodes[id].m_elevation = split
+                    ? (byte)((nodes[original.Road.m_startNode].m_elevation + nodes[original.Road.m_endNode].m_elevation) / 2)
+                    : (byte)Math.Min(255, Math.Max(0, Math.Round(-elevation)));
+            }
+            else if (info.m_netAI.IsOverground() && (split || elevation > .1f))
+                nodes[id].m_elevation = (byte)Math.Min(255, Math.Max(1, Math.Round(elevation)));
+            else
+                nodes[id].m_flags |= NetNode.Flags.OnGround;
+            return id;
+        }
+
         internal ushort Segment(NetInfo info, ushort a, ushort b, SegmentSnapshot original = null,
             Vector3 start = default(Vector3), Vector3 end = default(Vector3), bool invert = false)
         {

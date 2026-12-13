@@ -200,7 +200,8 @@ namespace GridRoadBuilder.Game
                 {
                     if (resolved[node] != 0) continue;
                     var pos = selection.SnappedPositions[node];
-                    resolved[node] = tx.Node(roads[node], new Vector3(pos.X, selection.NodeHeights[node], pos.Z));
+                    resolved[node] = tx.RoadNode(roads[node], new Vector3(pos.X, selection.NodeHeights[node], pos.Z),
+                        selection.RawTerrainHeights[node]);
                 }
                 var info = types[grid.Count];
                 grid.Add(tx.Segment(info, resolved[seg.StartNodeIndex], resolved[seg.EndNodeIndex],
@@ -292,7 +293,7 @@ namespace GridRoadBuilder.Game
                     continue;
                 }
 
-                ushort junction = tx.Node(origSeg.Info, point, true);
+                ushort junction = tx.RoadNode(origSeg.Info, point, validation.RawTerrainHeights[index], original);
                 resolvedNodeIds[index] = junction;
                 var tangent = validation.SplitDirections[index];
                 tx.Segment(origSeg.Info, previous, junction, original, direction, -tangent);
@@ -357,6 +358,7 @@ namespace GridRoadBuilder.Game
                 return;
             }
 
+            if (current.m_netAI.IsOverground() && !candidate.m_netAI.IsOverground()) return;
             if (elevMode != SegmentElevationMode.Ground || isPerimeter || candidate.m_halfWidth > current.m_halfWidth)
             {
                 nodeRoadInfo[nodeIndex] = candidate;

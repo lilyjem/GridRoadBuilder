@@ -66,6 +66,9 @@ public class NetInfo
 public class RoadAI
 {
     public NetInfo m_bridgeInfo, m_elevatedInfo;
+    public bool Overground;
+    public bool IsOverground() => Overground;
+    public bool IsUnderground() => false;
     public bool m_enableZoning=true;
     public int MaintenancePerCell=25, CostPerMeter=100;
     public int GetMaintenanceCost(Vector3 a,Vector3 b)
@@ -186,7 +189,8 @@ public struct ZoneBlock
 public class ZoneManager { public Array16<ZoneBlock> m_blocks = new Array16<ZoneBlock>(); }
 public struct NetNode
 {
-    public enum Flags { Created=1, Underground=2, Middle=32 }
+    public enum Flags { Created=1, Original=4, Middle=32, OnGround=16384, Underground=524288 }
+    public byte m_elevation;
     public Flags m_flags;
     public uint m_buildIndex;
     public Vector3 m_position;
@@ -205,7 +209,7 @@ public class InstanceManager
 }
 public struct NetSegment
 {
-    public enum Flags { Created=1, Invert=16, CustomName=134217728 }
+    public enum Flags { Created=1, Original=4, Invert=16, CustomName=134217728, YieldStart=1073741824, YieldEnd=int.MinValue }
     public Flags m_flags;
     public uint m_buildIndex, m_modifiedIndex;
     public ushort m_nameSeed;

@@ -23,13 +23,15 @@ namespace GridRoadBuilder.Tests.Simulation
             AssertUntouched();
             road.m_netAI.m_elevatedInfo=new NetInfo();
             Assert.Equal(2,checker.Validate(plan,road,road,true,false).ConflictCount);
-            road.m_netAI.m_bridgeInfo=new NetInfo();
+            road.m_netAI.m_bridgeInfo=new NetInfo { m_netAI=new RoadAI { Overground=true } };
+            road.m_netAI.m_elevatedInfo.m_netAI.Overground=true;
             var preview=checker.Validate(plan,road,road,true,false,clearance:10);
             Assert.Equal(2,preview.ElevatedSegmentCount);
             Assert.Equal(2,preview.BridgeSegmentCount);
             Assert.Equal(16,preview.NodeHeights[0],3);
             Assert.True(Build(preview));
             Assert.Equal(16,net.m_nodes.m_buffer[1].m_position.y,3);
+            Assert.Equal(16,net.m_nodes.m_buffer[1].m_elevation);
             Assert.Same(road.m_netAI.m_bridgeInfo,net.m_segments.m_buffer[1].Info);
         }
 

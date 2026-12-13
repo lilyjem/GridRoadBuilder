@@ -42,6 +42,63 @@ namespace GridRoadBuilder.Tests.Simulation
         }
 
         [Fact]
+        public void JunctionsStoreHeightAboveTerrainAndOnlyOriginalEndpointsKeepYield()
+        {
+            Terrain.Level=20;
+            var id=Along(-40,120,23);
+            var roads=net.m_segments.m_buffer;
+            var nodes=net.m_nodes.m_buffer;
+            roads[id].Info=new NetInfo { m_netAI=new RoadAI { Overground=true } };
+            var yield=NetSegment.Flags.YieldStart | NetSegment.Flags.YieldEnd;
+            roads[id].m_flags|=NetSegment.Flags.Original|yield;
+            nodes[1].m_flags|=NetNode.Flags.Original;
+            nodes[2].m_flags|=NetNode.Flags.Original;
+            Assert.True(Build());
+            var record=(RoadBuildRecord)history.Peek();
+            Assert.Equal(2,record.Junctions.Count);
+            foreach(ushort node in record.Junctions)
+            {
+                Assert.Equal(3,nodes[node].m_elevation);
+                Assert.True((nodes[node].m_flags&NetNode.Flags.Original)!=0);
+                Assert.False((nodes[node].m_flags&NetNode.Flags.OnGround)!=0);
+            }
+            Assert.Equal(NetSegment.Flags.YieldStart,roads[record.Replacements[0]].m_flags&yield);
+            Assert.Equal(0,(int)(roads[record.Replacements[1]].m_flags&yield));
+            Assert.Equal(NetSegment.Flags.YieldEnd,roads[record.Replacements[2]].m_flags&yield);
+            foreach(ushort child in record.Replacements)
+                Assert.True((roads[child].m_flags&NetSegment.Flags.Original)!=0);
+            Assert.True(Undo());
+            var restored=Assert.Single(roads,r=>r.m_flags!=0);
+            Assert.Equal(yield,restored.m_flags&yield);
+            Assert.True((restored.m_flags&NetSegment.Flags.Original)!=0);
+        }
+
+        [Fact]
+        public void UndoPreservesYieldChangedAtNewJunction()
+        {
+            Along(-40,120);
+            Assert.True(Build());
+            var record=(RoadBuildRecord)history.Peek();
+            var child=record.Replacements[0];
+            net.m_segments.m_buffer[child].m_flags|=NetSegment.Flags.YieldEnd;
+            Assert.False(Undo());
+            Assert.Equal(1,history.Count);
+            Assert.True((net.m_segments.m_buffer[child].m_flags&NetSegment.Flags.YieldEnd)!=0);
+        }
+
+        [Fact]
+        public void GroundRoadNodesAndSplitsAreMarkedOnGround()
+        {
+            Along(-40,120);
+            Assert.True(Build());
+            var record=(RoadBuildRecord)history.Peek();
+            foreach(ushort node in record.Junctions)
+                Assert.True((net.m_nodes.m_buffer[node].m_flags&NetNode.Flags.OnGround)!=0);
+            foreach(ushort node in record.NodeIds)
+                Assert.True((net.m_nodes.m_buffer[node].m_flags&NetNode.Flags.OnGround)!=0);
+        }
+
+        [Fact]
         public void SplitPreservesStreetIdentityAndZoningEvenWhenToolHasZoningOff()
         {
             NetTool.m_zoneGridFlags=NetSegment.Flags2.ZoneLeft;
