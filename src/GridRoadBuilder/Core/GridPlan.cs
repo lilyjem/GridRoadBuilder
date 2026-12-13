@@ -41,6 +41,8 @@ namespace GridRoadBuilder.Core
             return result;
         }
 
+        public TrafficPattern Traffic;
+        public bool Reverse;
         public Vec2 AxisU;
         public Vec2 AxisV;
         public float LengthMeters;

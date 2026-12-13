@@ -86,6 +86,7 @@ namespace GridRoadBuilder.Core
 
             GridPlan plan = new GridPlan
             {
+                Traffic = spec.Traffic, Reverse = spec.Reverse,
                 AxisU = axisU,
                 AxisV = axisV,
                 LengthMeters = length,

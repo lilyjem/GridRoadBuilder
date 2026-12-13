@@ -24,6 +24,7 @@ namespace GridRoadBuilder.Game
         internal GridPlan SourcePlan, EffectivePlan;
         internal NetInfo CollectorRoad;
         internal NetInfo[] SegmentRoads;
+        internal int[] Directions;
         public float NodeRadius, ConnectorLength, MaximumSlope, TargetSlope, Clearance;
         public bool TerrainAdaptation;
         public bool AutoConnectRoads;
@@ -85,6 +86,7 @@ namespace GridRoadBuilder.Game
         internal bool SameSelection(GridValidationResult other)
         {
             return EstimatedCost == other.EstimatedCost && SegmentRoads.SequenceEqual(other.SegmentRoads) &&
+                Directions.SequenceEqual(other.Directions) &&
                 SegmentFlags.SequenceEqual(other.SegmentFlags) && SegmentReuseExisting.SequenceEqual(other.SegmentReuseExisting) &&
                 SegmentElevations.SequenceEqual(other.SegmentElevations) && NodeHeights.SequenceEqual(other.NodeHeights) &&
                 SnappedNodeIds.SequenceEqual(other.SnappedNodeIds) && SnappedPositions.SequenceEqual(other.SnappedPositions) &&
@@ -623,6 +625,7 @@ namespace GridRoadBuilder.Game
             result.SegmentReuseExisting = new bool[segCount];
 
             result.SegmentRoads = new NetInfo[segCount];
+            result.Directions = new int[segCount];
             int outOfAreaCount = 0;
             int unsafeGapCount = 0;
             int unsupported = 0;
@@ -654,6 +657,7 @@ namespace GridRoadBuilder.Game
                     result.NodeHeights[seg.StartNodeIndex], result.NodeHeights[seg.EndNodeIndex], matched), Vec2.Distance(p0, p1)))
                 {
                     foreach (ushort id in matched) result.ReusedRoads[id] = seg.IsPerimeter;
+                    result.Directions[i] = RoadTraffic.Existing(matched, p1 - p0);
                     result.SegmentReuseExisting[i] = true;
                     result.SegmentFlags[i] = SegmentCollisionFlags.None;
                     result.ReusedSegmentCount++;
@@ -666,6 +670,7 @@ namespace GridRoadBuilder.Game
 
                 NetInfo effectiveRoad = RoadPrefabCatalog.ResolveEffectiveRoad(baseRoad, elevMode);
                 result.SegmentRoads[i] = effectiveRoad;
+                result.Directions[i] = RoadTraffic.Planned(plan, seg, effectiveRoad);
                 float halfWidth = effectiveRoad != null ? effectiveRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
 
                 SegmentCollisionFlags flags = SegmentCollisionFlags.None;
@@ -743,6 +748,11 @@ namespace GridRoadBuilder.Game
             {
                 ConnectorLink link = result.AutoConnectors[i];
                 NetInfo connRoad = RoadPrefabCatalog.ResolveEffectiveRoad(perimeterRoad, link.ElevationMode);
+                if (RoadTraffic.LaneDirection(connRoad) != 0)
+                {
+                    link.Direction = plan.Reverse ^ (plan.Traffic != TrafficPattern.Forward && i % 2 != 0) ? -1 : 1;
+                    result.AutoConnectors[i] = link;
+                }
                 Vec2 pA = result.SnappedPositions[link.GridNodeIndex];
                 float hA = result.NodeHeights[link.GridNodeIndex];
                 float rawA = rawHeights[link.GridNodeIndex];
@@ -802,6 +812,7 @@ namespace GridRoadBuilder.Game
                 result.SummaryText = "发现 " + result.ConflictCount + " 处碰撞 (" + string.Join(", ", reasons.ToArray()) + ")";
             }
 
+            result.SummaryText = RoadTraffic.Describe(plan, result) + result.SummaryText;
             if (areaUnavailable) result.SummaryText = "无法确认可建造范围，请检查地图与区域模组。 " + result.SummaryText;
             result.SummaryText += GridConnectivity.Describe(plan, result.SegmentFlags, result.SegmentReuseExisting,
                 result.SnappedNodeIds, result.SplitTargetSegmentIds, result.SnappedPositions, result.AutoConnectors);

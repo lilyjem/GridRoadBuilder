@@ -148,13 +148,16 @@ namespace GridRoadBuilder.Game
                     var pos = selection.SnappedPositions[node];
                     resolved[node] = tx.Node(roads[node], new Vector3(pos.X, selection.NodeHeights[node], pos.Z));
                 }
-                grid.Add(tx.Segment(types[grid.Count], resolved[seg.StartNodeIndex], resolved[seg.EndNodeIndex]));
+                var info = types[grid.Count];
+                grid.Add(tx.Segment(info, resolved[seg.StartNodeIndex], resolved[seg.EndNodeIndex],
+                    invert: RoadTraffic.Invert(info, selection.Directions[i])));
                 if (grid.Count % batchSize == 0 && grid.Count < total) yield return grid.Count;
             }
             foreach (var link in selection.AutoConnectors)
             {
-                tx.Segment(RoadPrefabCatalog.ResolveEffectiveRoad(perimeter, link.ElevationMode),
-                    resolved[link.GridNodeIndex], link.ExistingNodeId);
+                var info = RoadPrefabCatalog.ResolveEffectiveRoad(perimeter, link.ElevationMode);
+                tx.Segment(info, resolved[link.GridNodeIndex], link.ExistingNodeId,
+                    invert: RoadTraffic.Invert(info, link.Direction));
                 int completed = tx.Record.SegmentIds.Count;
                 if (completed % batchSize == 0 && completed < total) yield return completed;
             }

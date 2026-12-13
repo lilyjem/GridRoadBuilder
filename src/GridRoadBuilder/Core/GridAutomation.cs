@@ -53,6 +53,7 @@ namespace GridRoadBuilder.Core
     public struct ConnectorLink
     {
         public int GridNodeIndex;
+        public int Direction;
         public ushort ExistingNodeId;
         public Vec2 ExistingPosition;
         public float ExistingHeight;

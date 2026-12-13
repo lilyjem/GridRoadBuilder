@@ -43,6 +43,15 @@ namespace GridRoadBuilder.Tests.Simulation
         }
 
         [Fact]
+        public void AcceptOneWayRoadsButRejectRoadsWithoutVehicleLanes()
+        {
+            wide.m_hasForwardVehicleLanes=false;
+            basic.m_hasForwardVehicleLanes=basic.m_hasBackwardVehicleLanes=false;
+            catalog.Refresh();
+            Assert.Contains("单行",Assert.Single(catalog.GetDisplayNames()));
+        }
+
+        [Fact]
         public void CollectorChoiceSurvivesRefreshIndependently()
         {
             catalog.SelectCollectorIndex(Assert.Single(catalog.Search("林荫",false)));

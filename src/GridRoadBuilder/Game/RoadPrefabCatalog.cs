@@ -6,7 +6,7 @@ using GridRoadBuilder.Core;
 namespace GridRoadBuilder.Game
 {
     /// <summary>
-    /// Discovers loaded two-way ground road prefabs and manages separate perimeter (arterial) and interior road selections.
+    /// Discovers loaded ground road prefabs and manages separate perimeter (arterial) and interior road selections.
     /// </summary>
     public sealed class RoadPrefabCatalog
     {
@@ -191,13 +191,14 @@ namespace GridRoadBuilder.Game
                 return "未找到道路 / No Road";
             }
 
+            string prefix = RoadTraffic.LaneDirection(info) == 0 ? "" : "[单行] ";
             string title = info.GetLocalizedTitle();
             if (!string.IsNullOrEmpty(title))
             {
-                return title;
+                return prefix + title;
             }
 
-            return info.name;
+            return prefix + info.name;
         }
 
         private NetInfo GetAt(int index)
@@ -248,7 +249,7 @@ namespace GridRoadBuilder.Game
                 return false;
             }
 
-            if (!info.m_hasForwardVehicleLanes || !info.m_hasBackwardVehicleLanes)
+            if (!info.m_hasForwardVehicleLanes && !info.m_hasBackwardVehicleLanes)
             {
                 return false;
             }
@@ -258,6 +259,8 @@ namespace GridRoadBuilder.Game
 
         private static int CompareRoads(NetInfo a, NetInfo b)
         {
+            int oneWay = System.Math.Abs(RoadTraffic.LaneDirection(a)) - System.Math.Abs(RoadTraffic.LaneDirection(b));
+            if (oneWay != 0) return oneWay;
             int rankA = GetPriorityRank(a);
             int rankB = GetPriorityRank(b);
             if (rankA != rankB)

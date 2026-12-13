@@ -5,6 +5,7 @@ namespace GridRoadBuilder.Core
     [Flags]
     public enum GridEdges { None = 0, AB = 1, BC = 2, CD = 4, DA = 8, All = 15 }
 
+    public enum TrafficPattern { Forward, Alternate, Loop }
     public enum GridFit { Free, Whole, Equal }
 
     /// <summary>
@@ -25,6 +26,8 @@ namespace GridRoadBuilder.Core
         public Vec2 LengthPointB;
         public Vec2 WidthPointC;
         public GridFit Fit;
+        public TrafficPattern Traffic;
+        public bool Reverse;
         public bool AutoSpacing;
         public bool SwapAxes;
         public float PerimeterHalfWidth = DefaultRoadHalfWidthMeters;

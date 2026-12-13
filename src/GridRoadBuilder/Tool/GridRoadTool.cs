@@ -584,13 +584,11 @@ namespace GridRoadBuilder.Tool
 
                     var actualRoad = _currentValidation?.SegmentRoads?[i];
                     float segWidth = actualRoad != null ? actualRoad.m_halfWidth * 2f : seg.IsPerimeter ? perimWidth : interWidth;
-                    DrawLine3D(
-                        overlay,
-                        cameraInfo,
-                        new Vector3(p0.X, h0, p0.Z),
-                        new Vector3(p1.X, h1, p1.Z),
-                        segWidth,
-                        segColor);
+                    var start = new Vector3(p0.X, h0, p0.Z);
+                    var end = new Vector3(p1.X, h1, p1.Z);
+                    DrawLine3D(overlay, cameraInfo, start, end, segWidth, segColor);
+                    if (!hasConflict && _currentValidation != null)
+                        DrawDirection(overlay, cameraInfo, start, end, _currentValidation.Directions[i]);
                 }
 
                 // Draw auto-connector previews in amber
@@ -604,6 +602,7 @@ namespace GridRoadBuilder.Tool
                         Vector3 vA = new Vector3(pA.X, hA, pA.Z);
                         Vector3 vB = new Vector3(link.ExistingPosition.X, link.ExistingHeight, link.ExistingPosition.Z);
                         DrawLine3D(overlay, cameraInfo, vA, vB, perimWidth * 0.85f, connectorColor);
+                        DrawDirection(overlay, cameraInfo, vA, vB, link.Direction);
                         DrawCircleXZ(overlay, tm, cameraInfo, link.ExistingPosition, 10f, connectorColor);
                     }
                 }
@@ -764,6 +763,8 @@ namespace GridRoadBuilder.Tool
                 SpacingXCells = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value),
                 SpacingZCells = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value),
                 Edges = ModSettings.Edges,
+                Traffic = (TrafficPattern)Mathf.Clamp(ModSettings.Traffic.value, 0, 2),
+                Reverse = ModSettings.Reverse.value,
                 RoadHalfWidthMeters = interRoad != null ? interRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters,
                 AngleSnapDegrees = 0f
             };
@@ -963,6 +964,20 @@ namespace GridRoadBuilder.Tool
             float ya = tm != null ? tm.SampleRawHeightSmooth(new Vector3(a.X, 0f, a.Z)) : 0f;
             float yb = tm != null ? tm.SampleRawHeightSmooth(new Vector3(b.X, 0f, b.Z)) : 0f;
             DrawLine3D(overlay, cameraInfo, new Vector3(a.X, ya, a.Z), new Vector3(b.X, yb, b.Z), width, color);
+        }
+
+        private static void DrawDirection(OverlayEffect overlay, RenderManager.CameraInfo camera,
+            Vector3 a, Vector3 b, int direction)
+        {
+            if (direction != 1 && direction != -1) return;
+            Vector3 along = (b - a).normalized * direction;
+            float length = Mathf.Min(9f, Vector3.Distance(a, b) * .32f);
+            Vector3 side = new Vector3(-along.z, 0, along.x) * (length * .55f);
+            Vector3 mid = (a + b) * .5f + Vector3.up;
+            Vector3 tip = mid + along * (length * .5f);
+            Vector3 tail = tip - along * length;
+            DrawLine3D(overlay, camera, tail + side, tip, 1.8f, Color.white);
+            DrawLine3D(overlay, camera, tail - side, tip, 1.8f, Color.white);
         }
 
         private static void DrawLine3D(

@@ -54,6 +54,8 @@ namespace GridRoadBuilder
             GridSpec.DefaultSpacingZCells,
             true);
 
+        public static readonly SavedInt Traffic = new SavedInt("GridRoadBuilder_Traffic", SettingsFileName, 0, true);
+        public static readonly SavedBool Reverse = new SavedBool("GridRoadBuilder_Reverse", SettingsFileName, false, true);
         private static readonly SavedInt EdgeMask = new SavedInt("GridRoadBuilder_Edges", SettingsFileName, (int)GridEdges.All, true);
         public static GridEdges Edges
         {

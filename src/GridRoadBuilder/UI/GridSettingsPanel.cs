@@ -49,6 +49,8 @@ namespace GridRoadBuilder.UI
             RefreshControls();
         }
         private UIButton _autoSpacingButton;
+        private UIDropDown _traffic;
+        private UIButton _reverse;
         private UIButton _perimeterButton;
         private readonly UIButton[] _edges = new UIButton[4];
         private UIButton _autoConnectButton;
@@ -172,6 +174,8 @@ namespace GridRoadBuilder.UI
                     _perimeterRoadDropDown.isEnabled = _interiorRoadDropDown.isEnabled = choices.Length > 0;
                 }
 
+                _traffic.selectedIndex = Mathf.Clamp(ModSettings.Traffic.value, 0, 2);
+                _reverse.text = ModSettings.Reverse.value ? "方向已反转" : "反转方向";
                 _fit.selectedIndex = Mathf.Clamp(ModSettings.Fit.value, 0, 2);
                 _cols.selectedIndex = Mathf.Clamp(ModSettings.BlocksX.value, 0, 100);
                 _rows.selectedIndex = Mathf.Clamp(ModSettings.BlocksZ.value, 0, 100);
@@ -617,6 +621,19 @@ namespace GridRoadBuilder.UI
                 _edges[i] = CreateSmallButton("", 14 + 86 * i, 264, 82, 27);
                 _edges[i].eventClick += (c,p) => SetEdges(ModSettings.Edges ^ edge);
             }
+
+            CreateLabel("单行方向", 14, 306, 80);
+            _traffic = CreateDropDown(98, 301, 150, 27);
+            _traffic.items = new[] { "沿绘制方向", "横纵交替", "外围循环" };
+            _traffic.eventSelectedIndexChanged += (c, i) => SetFit(ModSettings.Traffic, i);
+            _reverse = CreateSmallButton("", 254, 301, 100, 27);
+            _reverse.eventClick += (c, p) =>
+            {
+                ModSettings.Reverse.value = !ModSettings.Reverse.value;
+                _tool?.SyncPanelFromSettings();
+            };
+            CreateLabel("白箭头表示单行方向，双向和已有道路不变。", 14, 335, 340);
+            _traffic.tooltip = "外围循环沿 A 到 B 到 C 到 D 返回 A，内部横纵交替。单行连接线在交替及循环模式下交替进出。";
         }
 
         private UITextField NumberField(float x, float y)
