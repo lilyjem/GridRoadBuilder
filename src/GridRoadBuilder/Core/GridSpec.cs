@@ -2,6 +2,8 @@ using System;
 
 namespace GridRoadBuilder.Core
 {
+    public enum GridFit { Free, Whole, Equal }
+
     /// <summary>
     /// Input specification for a 3-point rectangular road grid.
     /// </summary>
@@ -19,6 +21,8 @@ namespace GridRoadBuilder.Core
         public Vec2 OriginA;
         public Vec2 LengthPointB;
         public Vec2 WidthPointC;
+        public GridFit Fit;
+        public int BlocksX, BlocksZ;
         public int SpacingXCells = DefaultSpacingXCells;
         public int SpacingZCells = DefaultSpacingZCells;
         public bool IncludePerimeter = true;

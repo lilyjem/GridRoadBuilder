@@ -31,6 +31,10 @@ namespace GridRoadBuilder
             false,
             true);
 
+        public static readonly SavedInt Fit = new SavedInt("GridRoadBuilder_Fit", SettingsFileName, 0, true);
+        public static readonly SavedInt BlocksX = new SavedInt("GridRoadBuilder_BlocksX", SettingsFileName, 0, true);
+        public static readonly SavedInt BlocksZ = new SavedInt("GridRoadBuilder_BlocksZ", SettingsFileName, 0, true);
+
         public static readonly SavedInt SpacingXCells = new SavedInt(
             "GridRoadBuilder_SpacingXCells",
             SettingsFileName,

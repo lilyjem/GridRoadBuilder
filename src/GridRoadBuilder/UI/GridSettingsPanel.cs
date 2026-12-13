@@ -19,6 +19,7 @@ namespace GridRoadBuilder.UI
         private UIDropDown _interiorRoadDropDown;
         private UILabel _spacingXValueLabel;
         private UILabel _spacingZValueLabel;
+        private UIDropDown _fit, _cols, _rows;
         private UIButton _autoSpacingButton;
         private UIButton _perimeterButton;
         private UIButton _autoConnectButton;
@@ -83,7 +84,7 @@ namespace GridRoadBuilder.UI
             canFocus = true;
             isInteractive = true;
             width = 368f;
-            height = 558f;
+            height = 591f;
 
             UIView view = GetUIView();
             float viewW = view != null ? view.fixedWidth : 1920f;
@@ -134,6 +135,10 @@ namespace GridRoadBuilder.UI
                     _interiorRoadDropDown.selectedIndex = Mathf.Clamp(_tool.Catalog.InteriorIndex, 0, roadNames.Length - 1);
                 }
 
+                _fit.selectedIndex = Mathf.Clamp(ModSettings.Fit.value, 0, 2);
+                _cols.selectedIndex = Mathf.Clamp(ModSettings.BlocksX.value, 0, 100);
+                _rows.selectedIndex = Mathf.Clamp(ModSettings.BlocksZ.value, 0, 100);
+                _cols.isEnabled = _rows.isEnabled = _fit.selectedIndex == (int)GridFit.Equal;
                 int zoneIdx = (int)GridAutomation.ClampZoneMode(ModSettings.AutoZoneMode.value);
                 if (_zoneModeDropDown != null && _zoneModeDropDown.items != null && _zoneModeDropDown.items.Length > 0)
                 {
@@ -179,7 +184,7 @@ namespace GridRoadBuilder.UI
             {
                 case GridDrawStage.Idle:
                     _stageLabel.text = "步骤 1/3: 左键点击起点 A (靠近已有路自动吸附)";
-                    _metricsLabel.text = "按住 Shift 锁定 15° | Ctrl+Z 撤销";
+                    _metricsLabel.text = "Shift 锁角 · Ctrl 整格 · Ctrl+Z 撤销";
                     _costLabel.text = "预估费用: --";
                     _costLabel.textColor = new Color32(200, 210, 220, 255);
                     break;
@@ -354,6 +359,22 @@ namespace GridRoadBuilder.UI
             UIButton plusZ = CreateSmallButton("+", rightBtnX, y, 28f, 26f);
             plusZ.eventClick += (c, p) => AdjustSpacingZ(1);
 
+            y += rowStep;
+            _fit = CreateDropDown(14, y, 130, 27);
+            _fit.items = new[] { "自由间距", "整街区吸附", "等距均分" };
+            _fit.tooltip = "按住 Ctrl 临时整格吸附，半格向上取整。最小拖动 16 米。";
+            _cols = CreateDropDown(150, y, 98, 27);
+            _rows = CreateDropDown(254, y, 100, 27);
+            string[] cols = new string[101], rows = new string[101];
+            cols[0] = "自动列数";
+            rows[0] = "自动行数";
+            for (int i = 1; i <= 100; i++) { cols[i] = i + " 列"; rows[i] = i + " 行"; }
+            _cols.items = cols;
+            _rows.items = rows;
+            _fit.eventSelectedIndexChanged += (c, i) => SetFit(ModSettings.Fit, i);
+            _cols.eventSelectedIndexChanged += (c, i) => SetFit(ModSettings.BlocksX, i);
+            _rows.eventSelectedIndexChanged += (c, i) => SetFit(ModSettings.BlocksZ, i);
+
             // Toggle row 1: Auto Optimal Spacing | Include Perimeter
             y += rowStep + 3f;
             _autoSpacingButton = CreateWideButton("最佳间距: 开", 14f, y, halfBtnW, 28f);
@@ -458,6 +479,14 @@ namespace GridRoadBuilder.UI
             {
                 if (_tool != null) _tool.ResetDrawing();
             };
+        }
+
+        private void SetFit(ColossalFramework.SavedInt setting, int index)
+        {
+            if (_suppressDropdownEvents || index < 0) return;
+            setting.value = index;
+            RefreshControls();
+            _tool?.NotifySettingsChanged();
         }
 
         private void AdjustSpacingX(int delta)

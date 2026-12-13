@@ -42,7 +42,7 @@ namespace GridRoadBuilder.Core
             float length = deltaU.Length;
             if (length < GridSpec.MinDragLengthMeters)
             {
-                return GridPlan.Invalid("Base length is too short");
+                return GridPlan.Invalid("基线长度至少需要 16 米");
             }
 
             Vec2 axisU = deltaU / length;
@@ -53,18 +53,20 @@ namespace GridRoadBuilder.Core
             float width = Math.Abs(signedWidth);
             if (width < GridSpec.MinDragLengthMeters)
             {
-                return GridPlan.Invalid("Grid width is too narrow");
+                return GridPlan.Invalid("网格宽度至少需要 16 米");
             }
 
             Vec2 signedAxisV = axisV * widthSign;
-            float spacingXMeters = GridSpec.ClampSpacing(spec.SpacingXCells) * GridSpec.CellSizeMeters;
-            float spacingZMeters = GridSpec.ClampSpacing(spec.SpacingZCells) * GridSpec.CellSizeMeters;
             float maxSegLen = spec.MaxSegmentLengthMetersLimit > 0f
                 ? spec.MaxSegmentLengthMetersLimit
                 : GridSpec.MaxSegmentLengthMeters;
 
-            List<float> uOffsets = BuildAxisOffsets(length, spacingXMeters);
-            List<float> vOffsets = BuildAxisOffsets(width, spacingZMeters);
+            var uOffsets = AxisOffsets(spec, true, length);
+            var vOffsets = AxisOffsets(spec, false, width);
+            if (uOffsets.Count < 2 || vOffsets.Count < 2)
+                return GridPlan.Invalid("均分后每个街区至少需要 16 米，请减少行列数");
+            length = uOffsets[uOffsets.Count - 1];
+            width = vOffsets[vOffsets.Count - 1];
 
             int colCount = uOffsets.Count;
             int rowCount = vOffsets.Count;
@@ -144,8 +146,21 @@ namespace GridRoadBuilder.Core
             return plan;
         }
 
-        private static List<float> BuildAxisOffsets(float totalSpan, float spacing)
+        public static List<float> AxisOffsets(GridSpec spec, bool horizontal, float totalSpan)
         {
+            float spacing = GridSpec.ClampSpacing(horizontal ? spec.SpacingXCells : spec.SpacingZCells) * GridSpec.CellSizeMeters;
+            if (spec.Fit != GridFit.Free)
+            {
+                int count = horizontal ? spec.BlocksX : spec.BlocksZ;
+                if (count <= 0 || spec.Fit == GridFit.Whole)
+                    count = Math.Max(1, (int)Math.Floor(totalSpan / spacing + .500001f));
+                if (spec.Fit == GridFit.Whole) totalSpan = spacing * count;
+                if (totalSpan + .001f < count * GridSpec.MinDragLengthMeters) return new List<float>();
+                var divisions = new List<float>(count + 1);
+                for (int i = 0; i < count; i++) divisions.Add(totalSpan * i / count);
+                divisions.Add(totalSpan);
+                return divisions;
+            }
             List<float> offsets = new List<float>();
             offsets.Add(0f);
 

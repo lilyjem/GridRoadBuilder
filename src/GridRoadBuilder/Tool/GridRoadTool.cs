@@ -430,27 +430,19 @@ namespace GridRoadBuilder.Tool
             if (_stateMachine.Stage == GridDrawStage.SelectingLength)
             {
                 Vec2 b = _stateMachine.HoverPoint;
-                DrawCircleXZ(
-                    overlay,
-                    tm,
-                    cameraInfo,
-                    b,
-                    _cursorSnappedToRoad ? 12f : 10f,
-                    _cursorSnappedToRoad ? connectorColor : accentColor);
-                DrawLineXZ(overlay, tm, cameraInfo, _stateMachine.PointA, b, 4f, accentColor);
-
                 Vec2 delta = b - _stateMachine.PointA;
                 float len = delta.Length;
                 if (len >= GridSpec.MinDragLengthMeters)
                 {
                     Vec2 dir = delta / len;
-                    float spacingXMeters = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value) * GridSpec.CellSizeMeters;
-                    for (float d = spacingXMeters; d < len - GridSpec.MinDragLengthMeters; d += spacingXMeters)
-                    {
-                        Vec2 tick = _stateMachine.PointA + dir * d;
-                        DrawCircleXZ(overlay, tm, cameraInfo, tick, 4.5f, interiorColor);
-                    }
+                    var ticks = GridLayoutCalculator.AxisOffsets(CurrentSpec(), true, len);
+                    if (ticks.Count > 1) b = _stateMachine.PointA + dir * ticks[ticks.Count - 1];
+                    for (int i = 1; i < ticks.Count - 1; i++)
+                        DrawCircleXZ(overlay, tm, cameraInfo, _stateMachine.PointA + dir * ticks[i], 4.5f, interiorColor);
                 }
+                DrawCircleXZ(overlay, tm, cameraInfo, b, _cursorSnappedToRoad ? 12f : 10f,
+                    _cursorSnappedToRoad ? connectorColor : accentColor);
+                DrawLineXZ(overlay, tm, cameraInfo, _stateMachine.PointA, b, 4f, accentColor);
                 return;
             }
 
@@ -640,6 +632,26 @@ namespace GridRoadBuilder.Tool
                 }, ModSettings.ZoneOutsidePerimeter.value);
         }
 
+        private GridSpec CurrentSpec()
+        {
+            var interRoad = _catalog.InteriorRoad ?? _catalog.PerimeterRoad;
+            return new GridSpec
+            {
+                Fit = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+                    ? GridFit.Whole : (GridFit)Mathf.Clamp(ModSettings.Fit.value, 0, 2),
+                BlocksX = ModSettings.BlocksX.value,
+                BlocksZ = ModSettings.BlocksZ.value,
+                OriginA = _stateMachine.PointA,
+                LengthPointB = _stateMachine.PointB,
+                WidthPointC = _stateMachine.HoverPoint,
+                SpacingXCells = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value),
+                SpacingZCells = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value),
+                IncludePerimeter = ModSettings.IncludePerimeter.value,
+                RoadHalfWidthMeters = interRoad != null ? interRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters,
+                AngleSnapDegrees = 0f
+            };
+        }
+
         private void RecomputePreview()
         {
             if (_stateMachine.Stage != GridDrawStage.SelectingWidth)
@@ -651,18 +663,7 @@ namespace GridRoadBuilder.Tool
 
             NetInfo perimRoad = _catalog.PerimeterRoad;
             NetInfo interRoad = _catalog.InteriorRoad ?? perimRoad;
-            GridSpec spec = new GridSpec
-            {
-                OriginA = _stateMachine.PointA,
-                LengthPointB = _stateMachine.PointB,
-                WidthPointC = _stateMachine.HoverPoint,
-                SpacingXCells = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value),
-                SpacingZCells = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value),
-                IncludePerimeter = ModSettings.IncludePerimeter.value,
-                RoadHalfWidthMeters = interRoad != null ? interRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters,
-                AngleSnapDegrees = 0f
-            };
-
+            GridSpec spec = CurrentSpec();
             _currentPlan = GridLayoutCalculator.Calculate(spec);
             _currentValidation = _currentPlan.IsValid
                 ? _collisionChecker.Validate(
