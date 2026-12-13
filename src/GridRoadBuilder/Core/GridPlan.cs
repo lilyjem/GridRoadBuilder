@@ -37,6 +37,16 @@ namespace GridRoadBuilder.Core
         public List<GridNode> Nodes { get; private set; } = new List<GridNode>();
         public List<GridSegment> Segments { get; private set; } = new List<GridSegment>();
 
+        internal GridPlan Snapshot()
+        {
+            var copy = CopyLayout();
+            copy.Nodes = Nodes.ConvertAll(n => n.Copy());
+            copy.Segments = Segments.ConvertAll(s => s.Copy());
+            if (Boundary != null) copy.Boundary = (Vec2[])Boundary.Clone();
+            if (EnclosingRoads != null) copy.EnclosingRoads = (ushort[])EnclosingRoads.Clone();
+            return copy;
+        }
+
         internal GridPlan CopyLayout()
         {
             var result = (GridPlan)MemberwiseClone();

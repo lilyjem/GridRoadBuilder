@@ -67,7 +67,7 @@ namespace GridRoadBuilder.UI
         private UILabel _metricsLabel;
         private UILabel _costLabel;
         private UILabel _validationLabel;
-        private UIButton _undoButton;
+        private UIButton _undoButton, _redoButton;
         private UIButton _resetButton;
         private bool _suppressDropdownEvents;
 
@@ -242,7 +242,10 @@ namespace GridRoadBuilder.UI
             _collisionBlockButton.text = block ? "碰撞阻止建造: 开启 (On)" : "跳过冲突路段，建造其余道路";
 
             int undoCount = _tool != null && _tool.History != null ? _tool.History.Count : 0;
-            _undoButton.text = "撤销上次 (" + undoCount + ")";
+            _undoButton.text = "撤销 (" + undoCount + ")";
+            int redoCount = _tool?.History.RedoCount ?? 0;
+            _redoButton.text = "重做 (" + redoCount + ")";
+            _redoButton.isEnabled = redoCount > 0;
             _undoButton.isEnabled = undoCount > 0;
         }
 
@@ -643,13 +646,17 @@ namespace GridRoadBuilder.UI
 
             // Undo & Reset buttons
             float bottomY = height - 42f;
-            _undoButton = CreateWideButton("撤销上次 (0)", 14f, bottomY, halfBtnW, 30f);
+            _undoButton = CreateWideButton("撤销 (0)", 14f, bottomY, 108, 30f);
+            _undoButton.tooltip = "Ctrl+Z 撤销上一批建造";
+            _redoButton = CreateWideButton("重做 (0)",130f,bottomY,108,30f);
+            _redoButton.tooltip = "Ctrl+Y 重新检查并建造已撤销的方案";
+            _redoButton.eventClick += (c,p) => _tool?.TriggerRedo();
             _undoButton.eventClick += (c, p) =>
             {
                 if (_tool != null) _tool.TriggerUndo();
             };
 
-            _resetButton = CreateWideButton("重置绘制 (Reset)", 22f + halfBtnW, bottomY, halfBtnW, 30f);
+            _resetButton = CreateWideButton("重置绘制", 246f, bottomY, 108, 30f);
             _resetButton.eventClick += (c, p) =>
             {
                 if (_tool != null) _tool.ResetDrawing();

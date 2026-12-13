@@ -131,6 +131,10 @@ namespace GridRoadBuilder.Game
         private readonly Dictionary<ushort, SegmentSnapshot> _created = new Dictionary<ushort, SegmentSnapshot>();
         private readonly Dictionary<ushort, NetNode> _nodes = new Dictionary<ushort, NetNode>();
         private readonly Dictionary<ushort, ushort> _restored = new Dictionary<ushort, ushort>();
+        internal GridValidationResult Replay;
+        internal NetInfo Perimeter, Interior;
+        internal GridZoneMode ZoneMode;
+        internal bool SkipConflicts, ZoneOutside;
         internal int PipeCost;
         private int _refunded, _pipeRefunded;
         private readonly HashSet<ushort> _removedNodes = new HashSet<ushort>();

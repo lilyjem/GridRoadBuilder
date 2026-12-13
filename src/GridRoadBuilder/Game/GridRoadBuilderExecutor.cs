@@ -30,6 +30,33 @@ namespace GridRoadBuilder.Game
             Action<bool, string> onCompleted,
             bool zoneOutside = false, BuildControl control = null)
         {
+            if (history != null && history.Busy) { onCompleted?.Invoke(false,"正在处理历史记录"); return; }
+            RunBuild(plan,validation,perimeterRoad,interiorRoad,zoneMode,skipConflictingSegments,history,onCompleted,
+                zoneOutside,control,false);
+        }
+
+        public static void RedoLastAsync(UndoHistory history, Action<bool,string> completed, BuildControl control = null)
+        {
+            var entry = history?.BeginRedo();
+            var record = entry as RoadBuildRecord;
+            if (record?.Replay == null || record.Perimeter == null || record.Interior == null)
+            {
+                if (entry != null) history.FinishRedo(null);
+                completed?.Invoke(false,"没有可重做的方案或道路资源已卸载");
+                return;
+            }
+            RunBuild(record.Replay.SourcePlan, record.Replay, record.Perimeter, record.Interior, record.ZoneMode,
+                record.SkipConflicts, history, (ok,msg) =>
+                {
+                    if (!ok) history.FinishRedo(null);
+                    completed?.Invoke(ok,msg);
+                },record.ZoneOutside,control,true);
+        }
+
+        private static void RunBuild(GridPlan plan, GridValidationResult validation, NetInfo perimeterRoad,
+            NetInfo interiorRoad, GridZoneMode zoneMode, bool skipConflictingSegments, UndoHistory history,
+            Action<bool,string> onCompleted, bool zoneOutside, BuildControl control, bool replay)
+        {
             if (interiorRoad == null) interiorRoad = perimeterRoad;
             if (perimeterRoad == null) perimeterRoad = interiorRoad;
 
@@ -52,6 +79,7 @@ namespace GridRoadBuilder.Game
                 return;
             }
 
+            int generation = history?.Generation ?? 0;
             RoadTransaction tx = null;
             IEnumerator<int> steps = null;
             int total = 0;
@@ -63,21 +91,31 @@ namespace GridRoadBuilder.Game
                 string message;
                 try
                 {
-                    if (control != null && control.Cancelled) throw new OperationCanceledException();
+                    if ((history != null && history.Generation != generation) || (control != null && control.Cancelled)) throw new OperationCanceledException();
                     if (steps == null)
                     {
                         tx = new RoadTransaction();
                         if (validation == null) throw new InvalidOperationException("缺少建造预览");
                         var checker = new GridCollisionChecker();
                         checker.RefreshSnapshot();
-                        var current = checker.Validate(validation.SourcePlan, perimeterRoad, interiorRoad,
+                        var source = validation.SourcePlan;
+                        if (replay && source.EnclosingRoads != null)
+                        {
+                            var face = checker.EnclosureAt(source.EnclosurePoint);
+                            if (!face.SameBoundary(source.Boundary)) throw new InvalidOperationException("围合边界已变化");
+                            source = source.Snapshot();
+                            source.EnclosingRoads = face.Segments;
+                            source.Boundary = face.Points;
+                        }
+                        var current = checker.Validate(source, perimeterRoad, interiorRoad,
                             validation.TerrainAdaptation, validation.AutoConnectRoads, validation.NodeRadius, validation.ConnectorLength,
                             validation.MaximumSlope, validation.TargetSlope, validation.Clearance, validation.CollectorRoad);
                         if (current.Pipes?.Error != null) throw new InvalidOperationException(current.Pipes.Error);
                         if (current.CapacityExceeded) throw new InvalidOperationException("路网容量或预算超限");
                         if (current.BoundaryError != null || validation.BoundaryError != null)
                             throw new InvalidOperationException(current.BoundaryError ?? validation.BoundaryError);
-                        if (!validation.SameSelection(current)) throw new InvalidOperationException("现场已变化，请重新预览");
+                        if (replay ? !validation.SameReplay(current) : !validation.SameSelection(current))
+                            throw new InvalidOperationException("现场已变化，请重新预览");
                         if (!skipConflictingSegments && current.HasConflicts) throw new InvalidOperationException(current.SummaryText);
                         if (current.BuildSegments.Count == 0 && (current.Pipes?.Links.Count ?? 0) == 0 && (zoneMode == GridZoneMode.None || current.ReusedRoads.Count == 0))
                             throw new InvalidOperationException("没有可新建的路段");
@@ -102,7 +140,17 @@ namespace GridRoadBuilder.Game
                     }
                     if (tx.Record.ChangeCount == 0) throw new InvalidOperationException("没有可填充的分区");
                     control?.Progress?.Invoke(total, total);
-                    history?.Push(tx.Record);
+                    if (history != null)
+                    {
+                        tx.Record.Replay = validation.ForReplay();
+                        tx.Record.Perimeter = perimeterRoad;
+                        tx.Record.Interior = interiorRoad;
+                        tx.Record.ZoneMode = zoneMode;
+                        tx.Record.SkipConflicts = skipConflictingSegments;
+                        tx.Record.ZoneOutside = zoneOutside;
+                        if (replay) history.FinishRedo(tx.Record);
+                        else history.Push(tx.Record);
+                    }
                     message = "已建造: " + tx.Record.Summary;
                     success = true;
                 }
@@ -269,8 +317,10 @@ namespace GridRoadBuilder.Game
                 onCompleted?.Invoke(0);
                 return;
             }
+            int generation = history.Generation;
             sim.AddAction(() =>
             {
+                if (history.Generation != generation) { onCompleted?.Invoke(0); return; }
                 int count = 0;
                 string reason = null;
                 try

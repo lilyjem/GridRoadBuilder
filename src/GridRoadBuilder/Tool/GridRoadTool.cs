@@ -101,6 +101,8 @@ namespace GridRoadBuilder.Tool
         {
             if (Instance != null)
             {
+                if (Instance._activeBuild != null) Instance._activeBuild.Cancelled = true;
+                Instance.History.Clear();
                 Destroy(Instance);
                 Instance = null;
             }
@@ -335,6 +337,31 @@ namespace GridRoadBuilder.Tool
             NotifySettingsChanged();
         }
 
+        public void TriggerRedo()
+        {
+            if (_isBuilding || _undoHistory.RedoCount == 0) return;
+            if (_previousGrid != null) ResetDrawing();
+            _isBuilding = true;
+            _activeBuild = new BuildControl
+            {
+                NextFrame = action => ColossalFramework.Threading.ThreadHelper.dispatcher.Dispatch(action),
+                Progress = (done,total) => EnqueueMainThread(() =>
+                {
+                    _feedbackMessage = string.Format("正在重做 {0}/{1} 段 · Esc 取消",done,total);
+                    UpdatePanelStatus();
+                })
+            };
+            GridRoadBuilderExecutor.RedoLastAsync(_undoHistory,(ok,message)=>EnqueueMainThread(() =>
+            {
+                _isBuilding = false;
+                _activeBuild = null;
+                _collisionChecker.RefreshSnapshot();
+                _feedbackIsError = !ok;
+                _feedbackMessage = ok ? "已重做 · " + message : message;
+                SyncPanelFromSettings();
+            }),_activeBuild);
+        }
+
         public void TriggerUndo()
         {
             if (_isBuilding || _undoHistory.Count == 0)
@@ -525,6 +552,12 @@ namespace GridRoadBuilder.Tool
                 if (AreaMode != 0 && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) && IsMouseOverWorld())
                 {
                     EditPolygon(_stateMachine.HoverPoint, true);
+                    e.Use();
+                    return;
+                }
+                if (e.keyCode == KeyCode.Y && (e.control || e.command))
+                {
+                    TriggerRedo();
                     e.Use();
                     return;
                 }

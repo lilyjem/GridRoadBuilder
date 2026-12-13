@@ -28,23 +28,46 @@ namespace GridRoadBuilder.Core
             _maxEntries = maxEntries > 0 ? maxEntries : 20;
         }
 
-        private bool _undoPending;
+        private readonly List<GridBuildRecord> _redo = new List<GridBuildRecord>();
+        private bool _undoPending, _redoPending;
+        internal int Generation { get; private set; }
+        internal bool Busy => _undoPending || _redoPending;
+        public int RedoCount => _redo.Count;
+
+        internal GridBuildRecord BeginRedo()
+        {
+            if (Busy || _redo.Count == 0) return null;
+            _redoPending = true;
+            return _redo[_redo.Count - 1];
+        }
+
+        internal void FinishRedo(GridBuildRecord built)
+        {
+            if (!_redoPending) return;
+            if (built != null)
+            {
+                _redo.RemoveAt(_redo.Count - 1);
+                _records.Add(built);
+            }
+            _redoPending = false;
+        }
 
         internal bool BeginUndo()
         {
-            if (_undoPending || Count == 0) return false;
+            if (Busy || Count == 0) return false;
             _undoPending = true;
             return true;
         }
 
         internal void FinishUndo(bool success)
         {
-            if (success) TryPop(out _);
+            if (success && TryPop(out var record)) _redo.Add(record);
             _undoPending = false;
         }
 
         internal void Remap(ushort oldId, ushort newId, uint buildIndex)
         {
+            foreach (var record in _redo) record.Remap(oldId, newId, buildIndex);
             foreach (var record in _records) record.Remap(oldId, newId, buildIndex);
         }
 
@@ -65,6 +88,7 @@ namespace GridRoadBuilder.Core
                 return;
             }
 
+            _redo.Clear();
             if (_records.Count >= _maxEntries)
             {
                 _records.RemoveAt(0);
@@ -99,7 +123,10 @@ namespace GridRoadBuilder.Core
 
         public void Clear()
         {
+            Generation++;
             _records.Clear();
+            _redo.Clear();
+            _undoPending = _redoPending = false;
         }
     }
 }

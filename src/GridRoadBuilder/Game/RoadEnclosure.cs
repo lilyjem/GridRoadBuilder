@@ -15,6 +15,16 @@ namespace GridRoadBuilder.Game
         internal string Error, Note;
         private float _area;
 
+        internal bool SameBoundary(Vec2[] previous)
+        {
+            if (Error != null || Points.Length != previous.Length) return false;
+            int offset = Array.IndexOf(Points,previous[0]);
+            if (offset < 0) return false;
+            for (int i = 0; i < previous.Length; i++)
+                if (!previous[i].Equals(Points[(i+offset)%Points.Length])) return false;
+            return true;
+        }
+
         internal GridPlan Fill(GridSpec spec, float degrees)
         {
             if (Error != null) return GridPlan.Invalid(Error);

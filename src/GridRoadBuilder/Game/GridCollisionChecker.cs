@@ -84,6 +84,39 @@ namespace GridRoadBuilder.Game
                 RequiredSegments <= nm.m_segments.m_size - nm.m_segments.ItemCount());
         }
 
+        internal GridValidationResult ForReplay()
+        {
+            var copy = (GridValidationResult)MemberwiseClone();
+            copy.SourcePlan = SourcePlan.Snapshot();
+            copy.EffectivePlan = null;
+            copy.Zoning = null;
+            return copy;
+        }
+
+        // 撤销还原时游戏可分配新 ID，重放比较几何和接入方式，并按当前城市重新解析引用。
+        internal bool SameReplay(GridValidationResult other)
+        {
+            if (EstimatedCost != other.EstimatedCost || !SegmentRoads.SequenceEqual(other.SegmentRoads) ||
+                !SegmentFlags.SequenceEqual(other.SegmentFlags) || !Directions.SequenceEqual(other.Directions) ||
+                !SegmentReuseExisting.SequenceEqual(other.SegmentReuseExisting) ||
+                !SegmentElevations.SequenceEqual(other.SegmentElevations) || !NodeHeights.SequenceEqual(other.NodeHeights) ||
+                !RawTerrainHeights.SequenceEqual(other.RawTerrainHeights) || !SnappedPositions.SequenceEqual(other.SnappedPositions) ||
+                !SplitT.SequenceEqual(other.SplitT) || !SplitDirections.SequenceEqual(other.SplitDirections) ||
+                AutoConnectors.Count != other.AutoConnectors.Count || (Pipes == null ? other.Pipes != null : !Pipes.Same(other.Pipes)))
+                return false;
+            for (int i = 0; i < SnappedNodeIds.Length; i++)
+                if ((SnappedNodeIds[i] == 0) != (other.SnappedNodeIds[i] == 0) ||
+                    (SplitTargetSegmentIds[i] == 0) != (other.SplitTargetSegmentIds[i] == 0)) return false;
+            for (int i = 0; i < AutoConnectors.Count; i++)
+            {
+                var a = AutoConnectors[i];
+                var b = other.AutoConnectors[i];
+                a.ExistingNodeId = b.ExistingNodeId;
+                if (!a.Equals(b)) return false;
+            }
+            return true;
+        }
+
         internal bool SameSelection(GridValidationResult other)
         {
             return (Pipes == null ? other.Pipes == null : Pipes.Same(other.Pipes)) &&
