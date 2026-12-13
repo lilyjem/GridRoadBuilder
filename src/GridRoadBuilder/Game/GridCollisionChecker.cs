@@ -142,22 +142,8 @@ namespace GridRoadBuilder.Game
     public sealed class GridCollisionChecker
     {
 
-        private struct AreaRect
-        {
-            public float MinX;
-            public float MinZ;
-            public float MaxX;
-            public float MaxZ;
-
-            public bool Contains(Vec2 p)
-            {
-                return p.X >= MinX && p.X <= MaxX && p.Z >= MinZ && p.Z <= MaxZ;
-            }
-        }
-
         private readonly Dictionary<ushort, RoadCurve> _curves = new Dictionary<ushort, RoadCurve>();
         private readonly ObstacleSpatialIndex _spatialIndex = new ObstacleSpatialIndex();
-        private readonly List<AreaRect> _unlockedAreas = new List<AreaRect>();
         private readonly SpatialCandidates<ExistingRoadNode> _existingRoadNodes = new SpatialCandidates<ExistingRoadNode>();
         private readonly SpatialCandidates<ExistingRoadSegment> _existingRoadSegments = new SpatialCandidates<ExistingRoadSegment>();
 
@@ -190,7 +176,6 @@ namespace GridRoadBuilder.Game
             _terrain.Clear();
             _curves.Clear();
             _spatialIndex.Clear();
-            _unlockedAreas.Clear();
             _existingRoadNodes.Clear();
             _existingRoadSegments.Clear();
 
@@ -293,31 +278,6 @@ namespace GridRoadBuilder.Game
                     float radius = Math.Max(building.Info.m_cellWidth, building.Info.m_cellLength) * 4f;
                     Vec2 center = new Vec2(building.m_position.x, building.m_position.z);
                     _spatialIndex.AddBuilding(center, radius);
-                }
-            }
-
-            GameAreaManager gam = Singleton<GameAreaManager>.instance;
-            if (gam != null)
-            {
-                for (int z = 0; z < 5; z++)
-                {
-                    for (int x = 0; x < 5; x++)
-                    {
-                        if (!gam.IsUnlocked(x, z))
-                        {
-                            continue;
-                        }
-
-                        float minX, minZ, maxX, maxZ;
-                        gam.GetAreaBounds(x, z, out minX, out minZ, out maxX, out maxZ);
-                        _unlockedAreas.Add(new AreaRect
-                        {
-                            MinX = minX,
-                            MinZ = minZ,
-                            MaxX = maxX,
-                            MaxZ = maxZ
-                        });
-                    }
                 }
             }
         }
@@ -538,6 +498,8 @@ namespace GridRoadBuilder.Game
                 MergeNearbySplits(result);
             }
 
+            var areas = Singleton<GameAreaManager>.instance;
+            bool areaUnavailable = areas == null;
             // 吸附后重新采样，固定接入节点。跨河时只计实际水面，避免使用岸顶高度作为水位。
             var fixedHeights = new float[nodeCount];
             var levels = new float[segCount];
@@ -604,9 +566,6 @@ namespace GridRoadBuilder.Game
                     }
 
                     float connHalfWidth = perimeterRoad != null ? perimeterRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
-                    Vec2 mid = Vec2.Lerp(node.Position, existing.Position, .5f);
-                    if (_unlockedAreas.Count > 0 && (!IsInsideUnlockedArea(node.Position) ||
-                        !IsInsideUnlockedArea(mid) || !IsInsideUnlockedArea(existing.Position))) continue;
                     if (Math.Abs(existing.Height - result.NodeHeights[i]) > maximumSlope * dist) continue;
                     var connMode = SegmentElevationMode.Ground;
                     float level = WaterLevel(tm, node.Position, existing.Position);
@@ -620,6 +579,7 @@ namespace GridRoadBuilder.Game
                         if (Math.Min(result.NodeHeights[i], existing.Height) < level + clearance)
                             continue;
                     }
+                    if (OutsideArea(areas, node.Position, existing.Position, connHalfWidth, ref areaUnavailable)) continue;
                     if (_spatialIndex.CheckSegmentCollision(node.Position, existing.Position, connHalfWidth,
                         end: new RoadAttachment { NodeId = existing.NodeId }) != SegmentCollisionFlags.None) continue;
 
@@ -683,11 +643,9 @@ namespace GridRoadBuilder.Game
                 NetInfo effectiveRoad = RoadPrefabCatalog.ResolveEffectiveRoad(baseRoad, elevMode);
                 float halfWidth = effectiveRoad != null ? effectiveRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
 
-                Vec2 mid = Vec2.Lerp(p0, p1, 0.5f);
                 SegmentCollisionFlags flags = SegmentCollisionFlags.None;
 
-                if (_unlockedAreas.Count > 0 &&
-                    (!IsInsideUnlockedArea(p0) || !IsInsideUnlockedArea(mid) || !IsInsideUnlockedArea(p1)))
+                if (OutsideArea(areas, p0, p1, halfWidth, ref areaUnavailable))
                 {
                     flags |= SegmentCollisionFlags.OutOfArea;
                     outOfAreaCount++;
@@ -817,10 +775,11 @@ namespace GridRoadBuilder.Game
                 if (buildingOverlapCount > 0) reasons.Add("建筑冲突:" + buildingOverlapCount);
                 if (waterCount > 0) reasons.Add("水域:" + waterCount);
                 if (steepCount > 0) reasons.Add("坡度过陡:" + steepCount);
-                if (outOfAreaCount > 0) reasons.Add("未解锁区域:" + outOfAreaCount);
+                if (!areaUnavailable && outOfAreaCount > 0) reasons.Add("未解锁区域:" + outOfAreaCount);
                 result.SummaryText = "发现 " + result.ConflictCount + " 处碰撞 (" + string.Join(", ", reasons.ToArray()) + ")";
             }
 
+            if (areaUnavailable) result.SummaryText = "无法确认可建造范围，请检查地图与区域模组。 " + result.SummaryText;
             result.SummaryText += GridConnectivity.Describe(plan, result.SegmentFlags, result.SegmentReuseExisting,
                 result.SnappedNodeIds, result.SplitTargetSegmentIds, result.SnappedPositions, result.AutoConnectors);
             return result;
@@ -877,17 +836,24 @@ namespace GridRoadBuilder.Game
             }
         }
 
-        private bool IsInsideUnlockedArea(Vec2 p)
+        // 让游戏及已安装的区域模组判定整段路面，避免假定地图地块数量或原点。
+        private static bool OutsideArea(GameAreaManager areas, Vec2 a, Vec2 b, float halfWidth, ref bool unavailable)
         {
-            for (int i = 0; i < _unlockedAreas.Count; i++)
+            if (unavailable) return true;
+            var side = (b - a).Normalized.PerpendicularLeft * halfWidth;
+            var quad = new ColossalFramework.Math.Quad2
             {
-                if (_unlockedAreas[i].Contains(p))
-                {
-                    return true;
-                }
+                a = new Vector2(a.X - side.X, a.Z - side.Z),
+                b = new Vector2(a.X + side.X, a.Z + side.Z),
+                c = new Vector2(b.X + side.X, b.Z + side.Z),
+                d = new Vector2(b.X - side.X, b.Z - side.Z)
+            };
+            try { return areas.QuadOutOfArea(quad); }
+            catch (Exception)
+            {
+                unavailable = true;
+                return true;
             }
-
-            return false;
         }
 
         private static bool HasWaterAt(TerrainManager tm, Vec2 p)

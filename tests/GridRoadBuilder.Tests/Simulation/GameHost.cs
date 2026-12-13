@@ -105,12 +105,22 @@ public struct Building
 }
 public class BuildingInfo { public int m_cellWidth, m_cellLength; }
 public class BuildingManager { public Array16<Building> m_buildings = new Array16<Building>(); }
+namespace ColossalFramework.Math
+{
+    public struct Quad2 { public Vector2 a,b,c,d; }
+}
 public class GameAreaManager
 {
-    public bool IsUnlocked(int x, int z) => true;
+    public float MaxX=10000, LockedAt=float.PositiveInfinity;
+    public bool Throw;
+    public bool QuadOutOfArea(ColossalFramework.Math.Quad2 quad)
+    {
+        if(Throw) throw new InvalidOperationException();
+        var xs=new[]{quad.a.x,quad.b.x,quad.c.x,quad.d.x};
+        return xs.Min() < MinX || xs.Max() > MaxX || (xs.Min()<LockedAt && xs.Max()>LockedAt);
+    }
     public float MinX = -10000;
-    public void GetAreaBounds(int x, int z,out float a,out float b,out float c,out float d)
-    { a=MinX; b=-10000; c=d=10000; }
+
 }
 public class EconomyManager
 {
