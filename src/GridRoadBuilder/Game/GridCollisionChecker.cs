@@ -161,6 +161,31 @@ namespace GridRoadBuilder.Game
         public int RequiredNodes, RequiredSegments;
         public bool CapacityExceeded;
         public bool CanAfford = true;
+        private int _areaCount;
+        private int[] _areaGrid;
+        internal bool AreaConflict;
+        internal void CaptureAreas(GameAreaManager areas)
+        {
+            _areaCount = areas == null ? -1 : areas.m_areaCount;
+            _areaGrid = areas == null ? null : (int[])areas.m_areaGrid?.Clone();
+        }
+
+        // 解锁地块不会改变路网建造序号。这里只判断是否需要刷新，建造范围仍由游戏判定。
+        internal bool AreasChanged
+        {
+            get
+            {
+                var areas = Singleton<GameAreaManager>.instance;
+                if (areas == null) return _areaCount != -1;
+                if (areas.m_areaCount != _areaCount) return true;
+                var grid = areas.m_areaGrid;
+                if (_areaGrid == null || grid == null) return _areaGrid != grid;
+                if (_areaGrid.Length != grid.Length) return true;
+                for (int i = 0; i < grid.Length; i++)
+                    if (_areaGrid[i] != grid[i]) return true;
+                return false;
+            }
+        }
         internal string BoundaryError;
         internal string CostError;
         internal string BuildError => BoundaryError ?? Pipes?.Error ?? CostError ??
@@ -185,7 +210,7 @@ namespace GridRoadBuilder.Game
             if (hit == SegmentCollisionFlags.None) return null;
             if (BuildError != null) return BuildError;
             var reasons = new List<string>();
-            if ((hit & SegmentCollisionFlags.OutOfArea) != 0) reasons.Add("未解锁区域");
+            if ((hit & SegmentCollisionFlags.OutOfArea) != 0) reasons.Add("路面触及未解锁区域或地图边界");
             if ((hit & SegmentCollisionFlags.OutsideSelection) != 0) reasons.Add("超出选区");
             if ((hit & SegmentCollisionFlags.MissingElevation) != 0) reasons.Add("不支持桥梁或高架");
             if ((hit & SegmentCollisionFlags.Water) != 0) reasons.Add("水域");
@@ -597,6 +622,7 @@ namespace GridRoadBuilder.Game
             }
 
             var areas = Singleton<GameAreaManager>.instance;
+            result.CaptureAreas(areas);
             bool areaUnavailable = areas == null;
             // 吸附后重新采样，固定接入节点。跨河时只计实际水面，避免使用岸顶高度作为水位。
             var fixedHeights = new float[nodeCount];
@@ -900,7 +926,7 @@ namespace GridRoadBuilder.Game
                 if (buildingOverlapCount > 0) reasons.Add("建筑冲突:" + buildingOverlapCount);
                 if (waterCount > 0) reasons.Add("水域:" + waterCount);
                 if (steepCount > 0) reasons.Add("坡度过陡:" + steepCount);
-                if (!areaUnavailable && outOfAreaCount > 0) reasons.Add("未解锁区域:" + outOfAreaCount);
+                if (!areaUnavailable && outOfAreaCount > 0) reasons.Add("路面触及未解锁区域或地图边界 " + outOfAreaCount + " 段");
                 result.SummaryText = "发现 " + result.ConflictCount + " 处碰撞 (" + string.Join(", ", reasons.ToArray()) + ")";
             }
 
@@ -958,7 +984,9 @@ namespace GridRoadBuilder.Game
             if (result.BoundaryError != null) result.SummaryText = result.BoundaryError;
             if (plan.ShortSegments > 0) result.SummaryText = "已略过过短路段 " + plan.ShortSegments + " 段 · " + result.SummaryText;
             result.SummaryText = RoadTraffic.Describe(plan, result) + result.SummaryText;
-            if (areaUnavailable) result.SummaryText = "无法确认可建造范围，请检查地图与区域模组。 " + result.SummaryText;
+            result.AreaConflict = areaUnavailable || outOfAreaCount > 0;
+            if (areaUnavailable)
+                result.SummaryText = result.BoundaryError = "无法确认可建造范围，请检查地图与区域模组";
             result.SummaryText += GridConnectivity.Describe(plan, result.SegmentFlags, result.SegmentReuseExisting,
                 result.SnappedNodeIds, result.SplitTargetSegmentIds, result.SnappedPositions, result.AutoConnectors);
             if (result.CostError != null) result.SummaryText = result.CostError;

@@ -398,6 +398,17 @@ namespace GridRoadBuilder.Tool
             DrainMainThreadActions();
             ShowToolInfo(false, null, Vector3.zero);
 
+            // 购地时鼠标常在面板上，冻结预览也不能继续显示购买前的越界结果。
+            if (!_isBuilding && _currentValidation != null && _currentValidation.AreasChanged)
+            {
+                if (_feedbackIsError && _currentValidation.AreaConflict)
+                {
+                    _feedbackMessage = null;
+                    _feedbackIsError = false;
+                }
+                NotifySettingsChanged();
+            }
+
             if (_isBuilding || !IsMouseOverWorld())
             {
                 return;

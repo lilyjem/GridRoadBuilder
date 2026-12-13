@@ -126,6 +126,8 @@ namespace ColossalFramework.Math
 }
 public class GameAreaManager
 {
+    public int m_areaCount=1;
+    public int[] m_areaGrid=new int[25];
     public float MaxX=10000, LockedAt=float.PositiveInfinity;
     public bool Throw;
     public bool QuadOutOfArea(ColossalFramework.Math.Quad2 quad)
