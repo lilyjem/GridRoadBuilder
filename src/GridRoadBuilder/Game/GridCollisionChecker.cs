@@ -28,6 +28,11 @@ namespace GridRoadBuilder.Game
         private readonly Dictionary<ushort, uint> _nodes = new Dictionary<ushort, uint>();
         private readonly Dictionary<ushort, uint> _segments = new Dictionary<ushort, uint>();
 
+        internal RoadAttachment Attachment(int i)
+        {
+            return new RoadAttachment { NodeId = SnappedNodeIds[i], SegmentId = SplitTargetSegmentIds[i] };
+        }
+
         internal void FinalizeSelection(GridPlan plan)
         {
             var nm = Singleton<NetManager>.instance;
@@ -182,7 +187,7 @@ namespace GridRoadBuilder.Game
                             StartPos = RoadCurve.XZ(previous), EndPos = RoadCurve.XZ(next),
                             StartHeight = previous.y, EndHeight = next.y, HalfWidth = seg.Info.m_halfWidth
                         };
-                        _spatialIndex.AddRoadSegment(piece.StartPos, piece.EndPos, piece.HalfWidth);
+                        _spatialIndex.AddRoadSegment(piece.StartPos, piece.EndPos, piece.HalfWidth, s, startId, endId);
                         _existingRoadSegments.Add(piece);
                         previous = next;
                     }
@@ -575,14 +580,8 @@ namespace GridRoadBuilder.Game
                     steepCount++;
                 }
 
-                // Trim endpoints attached to an existing road node or split junction so perpendicular approach doesn't self-collide
-                bool startAttached = result.SnappedNodeIds[seg.StartNodeIndex] != 0 || result.SplitTargetSegmentIds[seg.StartNodeIndex] != 0;
-                bool endAttached = result.SnappedNodeIds[seg.EndNodeIndex] != 0 || result.SplitTargetSegmentIds[seg.EndNodeIndex] != 0;
-                float trimFrac = Math.Min(0.35f, (halfWidth + 10f) / horizLen);
-                Vec2 checkP0 = startAttached ? Vec2.Lerp(p0, p1, trimFrac) : p0;
-                Vec2 checkP1 = endAttached ? Vec2.Lerp(p0, p1, 1f - trimFrac) : p1;
-
-                SegmentCollisionFlags obstacleFlags = _spatialIndex.CheckSegmentCollision(checkP0, checkP1, halfWidth);
+                SegmentCollisionFlags obstacleFlags = _spatialIndex.CheckSegmentCollision(p0, p1, halfWidth,
+                    start: result.Attachment(seg.StartNodeIndex), end: result.Attachment(seg.EndNodeIndex));
                 if ((obstacleFlags & SegmentCollisionFlags.RoadOverlap) != 0)
                 {
                     flags |= SegmentCollisionFlags.RoadOverlap;

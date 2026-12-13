@@ -14,8 +14,21 @@ namespace GridRoadBuilder.Core
         BuildingOverlap = 16
     }
 
+    public struct RoadAttachment
+    {
+        public ushort NodeId;
+        public ushort SegmentId;
+
+        public bool Matches(SegmentObstacle road)
+        {
+            return (SegmentId != 0 && SegmentId == road.SegmentId) ||
+                   (NodeId != 0 && (NodeId == road.StartId || NodeId == road.EndId));
+        }
+    }
+
     public struct SegmentObstacle
     {
+        public ushort SegmentId, StartId, EndId;
         public Vec2 A;
         public Vec2 B;
         public float HalfWidth;
@@ -144,11 +157,12 @@ namespace GridRoadBuilder.Core
             _queryStamp = 0;
         }
 
-        public void AddRoadSegment(Vec2 a, Vec2 b, float halfWidth)
+        public void AddRoadSegment(Vec2 a, Vec2 b, float halfWidth, ushort segmentId = 0, ushort startId = 0, ushort endId = 0)
         {
             int idx = _roads.Count;
             _roads.Add(new SegmentObstacle
             {
+                SegmentId = segmentId, StartId = startId, EndId = endId,
                 A = a,
                 B = b,
                 HalfWidth = Math.Max(0f, halfWidth)
@@ -199,7 +213,9 @@ namespace GridRoadBuilder.Core
             Vec2 p0,
             Vec2 p1,
             float roadHalfWidth,
-            float clearanceMargin = 0.5f)
+            float clearanceMargin = 0.5f,
+            RoadAttachment start = default(RoadAttachment),
+            RoadAttachment end = default(RoadAttachment))
         {
             SegmentCollisionFlags flags = SegmentCollisionFlags.None;
             if (_roads.Count == 0 && _buildings.Count == 0)
@@ -242,7 +258,8 @@ namespace GridRoadBuilder.Core
                             _roadVisitStamp[rIdx] = _queryStamp;
                             SegmentObstacle obs = _roads[rIdx];
                             float threshold = roadHalfWidth + obs.HalfWidth + clearanceMargin;
-                            if (CollisionMath.SegmentToSegmentDistanceSq(p0, p1, obs.A, obs.B) < threshold * threshold)
+                            if (CollisionMath.SegmentToSegmentDistanceSq(p0, p1, obs.A, obs.B) < threshold * threshold &&
+                                !LegalJunction(p0, p1, obs, start, end, threshold))
                             {
                                 flags |= SegmentCollisionFlags.RoadOverlap;
                                 break;
@@ -282,6 +299,33 @@ namespace GridRoadBuilder.Core
             }
 
             return flags;
+        }
+
+        // 只裁剪当前目标道路对应的检查范围。其他道路和建筑始终检查完整中心线。
+        private static bool LegalJunction(Vec2 p0, Vec2 p1, SegmentObstacle road,
+            RoadAttachment start, RoadAttachment end, float clearance)
+        {
+            bool atStart = start.Matches(road), atEnd = end.Matches(road);
+            if (!atStart && !atEnd) return false;
+            float length = Vec2.Distance(p0, p1);
+            if (length <= clearance) return false;
+            Vec2 direction = (p1 - p0) / length;
+            Vec2 axis = (road.B - road.A).Normalized;
+            float sin = Math.Abs(Vec2.Cross(direction, axis));
+            float trimStart = atStart ? Trim(road, p0, direction, sin, clearance) : 0;
+            float trimEnd = atEnd ? Trim(road, p1, -direction, sin, clearance) : 0;
+            if (trimStart + trimEnd >= length) return false;
+            return CollisionMath.SegmentToSegmentDistanceSq(p0 + direction * trimStart,
+                p1 - direction * trimEnd, road.A, road.B) >= clearance * clearance;
+        }
+
+        private static float Trim(SegmentObstacle road, Vec2 origin, Vec2 direction, float sin, float clearance)
+        {
+            // 从既有道路端点向外延长时，只需要越过端点的圆形范围。
+            if (Vec2.Dot(road.A - origin, direction) <= .001f && Vec2.Dot(road.B - origin, direction) <= .001f)
+                return clearance + .05f;
+            if (sin < .001f) return 0;
+            return (clearance + .25f) / sin;
         }
 
         private static int ToCell(float coord)
