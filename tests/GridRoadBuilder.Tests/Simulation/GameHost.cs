@@ -1,0 +1,194 @@
+// 游戏客户端依赖 Unity 原生运行时。测试仅替换游戏边界，直接编译并执行 Game 下的生产代码。
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+
+namespace UnityEngine
+{
+    public struct Vector2 { public Vector2(float x, float y) { } }
+    public struct Vector3
+    {
+        public float x, y, z;
+        public Vector3(float x, float y, float z) { this.x=x; this.y=y; this.z=z; }
+        public float sqrMagnitude => Dot(this, this);
+        public static float Dot(Vector3 a, Vector3 b) => a.x*b.x+a.y*b.y+a.z*b.z;
+        public static Vector3 operator -(Vector3 a, Vector3 b) => new Vector3(a.x-b.x,a.y-b.y,a.z-b.z);
+        public static Vector3 operator -(Vector3 a) => new Vector3(-a.x,-a.y,-a.z);
+        public static Vector3 operator +(Vector3 a, Vector3 b) => a - (-b);
+        public static Vector3 operator *(Vector3 a, float s) => new Vector3(a.x*s,a.y*s,a.z*s);
+        public static float Distance(Vector3 a, Vector3 b) => (float)Math.Sqrt((a-b).sqrMagnitude);
+        public void Normalize() { this = this * (1 / (float)Math.Sqrt(sqrMagnitude)); }
+    }
+    public static class Debug
+    {
+        public static void LogException(Exception e) { }
+        public static void LogWarning(string s) { }
+    }
+}
+
+namespace ColossalFramework
+{
+    public static class Singleton<T> { [ThreadStatic] public static T instance; }
+}
+public class ModSettings
+{
+    public static ModSettings PerimeterRoadName = new ModSettings(), InteriorRoadName = new ModSettings();
+    public string value;
+}
+public class PrefabCollection<T>
+{
+    public static int LoadedCount() => 0;
+    public static T GetLoaded(uint i) => default(T);
+}
+public class ItemClass
+{
+    public enum Service { Road }
+    public enum SubService { None }
+    public enum Level { Level1 }
+    public enum Zone { None, Unzoned, ResidentialLow, ResidentialHigh, CommercialLow, CommercialHigh, Industrial, Office }
+    public Service m_service;
+}
+public class NetInfo
+{
+    public string name = "Basic Road";
+    public string GetLocalizedTitle() => name;
+    public bool m_hasForwardVehicleLanes = true, m_hasBackwardVehicleLanes = true;
+    public RoadAI m_netAI = new RoadAI();
+    public float m_halfWidth = 8;
+    public ItemClass m_class = new ItemClass();
+}
+public class RoadAI
+{
+    public NetInfo m_bridgeInfo, m_elevatedInfo;
+    public int GetConstructionCost(Vector3 a, Vector3 b, float start, float end) => (int)Math.Round(Vector3.Distance(a,b)*100);
+}
+public class SimulationManager
+{
+    public uint m_currentBuildIndex = 1;
+    public int m_randomizer;
+    public Action BeforeAction;
+    public void AddAction(Action action) { BeforeAction?.Invoke(); action(); }
+}
+public class TerrainManager
+{
+    public float SampleRawHeightSmooth(Vector3 v) => 0;
+    public float SampleRawHeightSmoothWithWater(Vector3 v, bool a, float b) => 0;
+    public bool HasWater(Vector2 p) => false;
+}
+public class Array16<T> where T:struct
+{
+    public T[] m_buffer = new T[128];
+    public uint m_size => (uint)m_buffer.Length;
+    public uint ItemCount() => (uint)m_buffer.Count(x=>!x.Equals(default(T)))+1;
+    public ushort Free()
+    {
+        for (ushort i=1; i<m_size; i++) if (m_buffer[i].Equals(default(T))) return i;
+        return 0;
+    }
+}
+public struct Building
+{
+    public enum Flags { Created=1 }
+    public Flags m_flags;
+    public Vector3 m_position;
+    public BuildingInfo Info;
+}
+public class BuildingInfo { public int m_cellWidth, m_cellLength; }
+public class BuildingManager { public Array16<Building> m_buildings = new Array16<Building>(); }
+public class GameAreaManager
+{
+    public bool IsUnlocked(int x, int z) => true;
+    public void GetAreaBounds(int x, int z,out float a,out float b,out float c,out float d)
+    { a=b=-10000; c=d=10000; }
+}
+public class EconomyManager
+{
+    public enum Resource { Construction, RefundAmount }
+    public int Balance = 100000, ChargeLimit = int.MaxValue;
+    public int PeekResource(Resource r,int amount) => Math.Min(Balance,amount);
+    public int FetchResource(Resource r,int amount,ItemClass ic)
+    {
+        int charged = Math.Min(PeekResource(r,amount),ChargeLimit);
+        Balance -= charged;
+        return charged;
+    }
+    public int AddResource(Resource r,int amount,ItemClass.Service s,ItemClass.SubService sub,ItemClass.Level l)
+    { Balance+=amount; return amount; }
+}
+public struct ZoneBlock
+{
+    public const uint COLUMN_COUNT = 4, FLAG_CREATED=1;
+    public uint m_flags;
+    public int RowCount;
+    public ItemClass.Zone[,] Cells;
+    public bool SetZone(int x,int z,ItemClass.Zone zone) { Cells[x,z]=zone; return true; }
+    public void RefreshZoning(ushort id) { }
+}
+public class ZoneManager { public Array16<ZoneBlock> m_blocks = new Array16<ZoneBlock>(); }
+public struct NetNode
+{
+    public enum Flags { Created=1, Underground=2 }
+    public Flags m_flags;
+    public uint m_buildIndex;
+    public Vector3 m_position;
+    public List<ushort> Links;
+    public int CountSegments() => Links.Count;
+    public ushort GetSegment(int i) => i<Links.Count?Links[i]:(ushort)0;
+}
+public struct NetSegment
+{
+    public enum Flags { Created=1, Invert=16 }
+    public Flags m_flags;
+    public uint m_buildIndex, m_modifiedIndex;
+    public NetInfo Info;
+    public Vector3 m_startDirection, m_endDirection;
+    public ushort m_startNode, m_endNode, m_blockStartLeft, m_blockEndLeft, m_blockStartRight, m_blockEndRight;
+    public Vector3 GetClosestPosition(Vector3 p) => p;
+}
+public class NetManager
+{
+    public Array16<NetNode> m_nodes = new Array16<NetNode>();
+    public Array16<NetSegment> m_segments = new Array16<NetSegment>();
+    public int FailSegment, FailNode;
+    public bool ThrowAfterAllocation;
+    public int SegmentAttempts, NodeAttempts;
+    public bool CheckLimits() => m_nodes.ItemCount()<m_nodes.m_size && m_segments.ItemCount()<m_segments.m_size;
+    public void UpdateSegment(ushort id) { }
+    public void UpdateNode(ushort id) { }
+    public bool CreateNode(out ushort id,ref int rng,NetInfo info,Vector3 p,uint build)
+    {
+        id = m_nodes.Free();
+        if (++NodeAttempts==FailNode || id==0) { id=0; return false; }
+        m_nodes.m_buffer[id]=new NetNode { m_flags=NetNode.Flags.Created,m_position=p,m_buildIndex=build,Links=new List<ushort>() };
+        return true;
+    }
+    public bool CreateSegment(out ushort id,ref int rng,NetInfo info,ushort a,ushort b,Vector3 da,Vector3 db,uint build,uint modified,bool invert)
+    {
+        id=m_segments.Free();
+        bool fail=++SegmentAttempts==FailSegment;
+        if ((fail && !ThrowAfterAllocation) || id==0 || m_nodes.m_buffer[a].CountSegments()>=8 || m_nodes.m_buffer[b].CountSegments()>=8)
+        { id=0; return false; }
+        m_nodes.m_buffer[a].Links.Add(id);
+        m_nodes.m_buffer[b].Links.Add(id);
+        m_segments.m_buffer[id]=new NetSegment { m_flags=NetSegment.Flags.Created|(invert?NetSegment.Flags.Invert:0),
+            m_startNode=a,m_endNode=b,m_startDirection=da,m_endDirection=db,Info=info,m_buildIndex=build,m_modifiedIndex=modified };
+        if (fail) throw new Exception("模拟路段初始化异常");
+        return true;
+    }
+    public void ReleaseSegment(ushort id,bool keep)
+    {
+        var seg=m_segments.m_buffer[id];
+        foreach (var n in new[]{seg.m_startNode,seg.m_endNode})
+        {
+            m_nodes.m_buffer[n].Links.Remove(id);
+            if (!keep && m_nodes.m_buffer[n].CountSegments()==0) ReleaseNode(n);
+        }
+        m_segments.m_buffer[id]=default(NetSegment);
+    }
+    public void ReleaseNode(ushort id)
+    {
+        if (m_nodes.m_buffer[id].CountSegments()!=0) throw new Exception("节点仍有道路");
+        m_nodes.m_buffer[id]=default(NetNode);
+    }
+}

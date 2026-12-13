@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using ColossalFramework;
 using GridRoadBuilder.Core;
 using UnityEngine;
@@ -17,6 +18,60 @@ namespace GridRoadBuilder.Game
         public ushort[] SplitTargetSegmentIds;
         public Vec2[] SnappedPositions;
         public readonly List<ConnectorLink> AutoConnectors = new List<ConnectorLink>();
+        public bool TerrainAdaptation;
+        public bool AutoConnectRoads;
+        public bool[] NeedNode;
+        public readonly List<int> BuildSegments = new List<int>();
+        public readonly Dictionary<ushort, List<int>> Splits = new Dictionary<ushort, List<int>>();
+        private readonly Dictionary<ushort, uint> _nodes = new Dictionary<ushort, uint>();
+        private readonly Dictionary<ushort, uint> _segments = new Dictionary<ushort, uint>();
+
+        internal void FinalizeSelection(GridPlan plan)
+        {
+            var nm = Singleton<NetManager>.instance;
+            NeedNode = new bool[plan.Nodes.Count];
+            for (int i = 0; i < plan.Segments.Count; i++)
+            {
+                if (SegmentReuseExisting[i] || SegmentFlags[i] != SegmentCollisionFlags.None) continue;
+                BuildSegments.Add(i);
+                var seg = plan.Segments[i];
+                NeedNode[seg.StartNodeIndex] = NeedNode[seg.EndNodeIndex] = true;
+            }
+
+            AutoConnectors.RemoveAll(link => !NeedNode[link.GridNodeIndex]);
+            foreach (var link in AutoConnectors)
+                _nodes[link.ExistingNodeId] = nm.m_nodes.m_buffer[link.ExistingNodeId].m_buildIndex;
+
+            SnappedNodeCount = SplitJunctionCount = 0;
+            for (int i = 0; i < NeedNode.Length; i++)
+            {
+                if (!NeedNode[i]) continue;
+                ushort node = SnappedNodeIds[i], target = SplitTargetSegmentIds[i];
+                if (node != 0)
+                {
+                    SnappedNodeCount++;
+                    _nodes[node] = nm.m_nodes.m_buffer[node].m_buildIndex;
+                }
+                if (target != 0)
+                {
+                    SplitJunctionCount++;
+                    if (!Splits.ContainsKey(target)) Splits.Add(target, new List<int>());
+                    Splits[target].Add(i);
+                    _segments[target] = nm.m_segments.m_buffer[target].m_buildIndex;
+                }
+            }
+        }
+
+        internal bool SameSelection(GridValidationResult other)
+        {
+            return EstimatedCost == other.EstimatedCost &&
+                SegmentFlags.SequenceEqual(other.SegmentFlags) && SegmentReuseExisting.SequenceEqual(other.SegmentReuseExisting) &&
+                SegmentElevations.SequenceEqual(other.SegmentElevations) && NodeHeights.SequenceEqual(other.NodeHeights) &&
+                SnappedNodeIds.SequenceEqual(other.SnappedNodeIds) && SnappedPositions.SequenceEqual(other.SnappedPositions) &&
+                SplitTargetSegmentIds.SequenceEqual(other.SplitTargetSegmentIds) && AutoConnectors.SequenceEqual(other.AutoConnectors) &&
+                _nodes.SequenceEqual(other._nodes) && _segments.SequenceEqual(other._segments);
+        }
+
         public int ConflictCount;
         public int ElevatedSegmentCount;
         public int BridgeSegmentCount;
@@ -229,7 +284,7 @@ namespace GridRoadBuilder.Game
             bool terrainAdaptation,
             bool autoConnectRoads)
         {
-            GridValidationResult result = new GridValidationResult();
+            GridValidationResult result = new GridValidationResult { TerrainAdaptation = terrainAdaptation, AutoConnectRoads = autoConnectRoads };
             if (plan == null || !plan.IsValid)
             {
                 result.SegmentFlags = new SegmentCollisionFlags[0];
@@ -533,7 +588,8 @@ namespace GridRoadBuilder.Game
                 }
             }
 
-            // Include auto-connector costs
+            result.FinalizeSelection(plan);
+            // 只有能实际连接的支路才参与预览和计费。
             for (int i = 0; i < result.AutoConnectors.Count; i++)
             {
                 ConnectorLink link = result.AutoConnectors[i];
@@ -561,7 +617,7 @@ namespace GridRoadBuilder.Game
                 result.CanAfford = true;
             }
 
-            int buildableCount = segCount - result.ReusedSegmentCount - result.ConflictCount;
+            int buildableCount = result.BuildSegments.Count;
             if (result.ConflictCount == 0)
             {
                 List<string> extras = new List<string>();

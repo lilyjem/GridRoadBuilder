@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <Compile Include="../../src/GridRoadBuilder/Core/**/*.cs" LinkBase="Core" />
+    <Compile Include="../../src/GridRoadBuilder/Game/*.cs" LinkBase="Game" />
   </ItemGroup>
 
 </Project>
