@@ -8,6 +8,23 @@ namespace GridRoadBuilder.Tests.Simulation
     public partial class ConstructionTests
     {
         [Fact]
+        public void TerrainCacheIsLocalToSnapshotAndDoesNotMutatePreviousResults()
+        {
+            var terrain=Singleton<TerrainManager>.instance;
+            var checker=new Game.GridCollisionChecker();
+            checker.RefreshSnapshot();
+            var first=checker.Validate(plan,road,road,false,true);
+            int samples=terrain.Samples;
+            checker.Validate(plan,road,road,false,true);
+            Assert.Equal(samples,terrain.Samples);
+            terrain.Level=7;
+            checker.RefreshSnapshot();
+            var second=checker.Validate(plan,road,road,false,true);
+            Assert.Equal(7,second.NodeHeights[0]);
+            Assert.Equal(0,first.NodeHeights[0]);
+        }
+
+        [Fact]
         public void InspectingConflictExplainsSkipCostAndBlockMode()
         {
             AddObstacle();

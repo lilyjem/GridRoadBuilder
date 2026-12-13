@@ -75,14 +75,22 @@ namespace GridRoadBuilder.Core
         }
 
         // 将复用边界插入计划，后续吸附、碰撞、计费和施工都处理相同的子段。
-        public static GridPlan Subdivide(GridPlan source, IList<ExistingRoadSegment> roads, Func<Vec2, float> height)
+        public static GridPlan Subdivide(GridPlan source, SpatialCandidates<ExistingRoadSegment> roads, Func<Vec2, float> height)
         {
             var plan = source.CopyLayout();
             foreach (var seg in source.Segments)
             {
                 Vec2 a = source.Nodes[seg.StartNodeIndex].Position, b = source.Nodes[seg.EndNodeIndex].Position;
                 float length = Vec2.Distance(a, b);
-                var coverage = Measure(a, b, roads, 1.5f, height(a), height(b));
+                var nearby = roads.Query(a,b,1.5f);
+                if (nearby.Count == 0)
+                {
+                    var direct = seg.Copy();
+                    direct.Index = plan.Segments.Count;
+                    plan.Segments.Add(direct);
+                    continue;
+                }
+                var coverage = Measure(a, b, nearby, 1.5f, height(a), height(b));
                 var cuts = new List<float>();
                 float cursor = 0;
                 bool unsafeGap = false;

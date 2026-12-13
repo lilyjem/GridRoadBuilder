@@ -148,6 +148,19 @@ namespace GridRoadBuilder.Core
             return plan;
         }
 
+        public static float PreviewWidth(GridSpec spec)
+        {
+            float width = Vec2.Dot(spec.WidthPointC - spec.OriginA, (spec.LengthPointB - spec.OriginA).Normalized.PerpendicularLeft);
+            if (spec.Fit != GridFit.Whole || Math.Abs(width) < GridSpec.MinDragLengthMeters) return width;
+            float step = Step(spec, false), delta = EdgeDelta(spec);
+            return Math.Sign(width) * (NearestCount(Math.Abs(width), step, delta) * step + 2 * delta);
+        }
+
+        private static int NearestCount(float span, float spacing, float delta)
+        {
+            return Math.Max(1, (int)Math.Floor((span - 2 * delta) / spacing + .500001f));
+        }
+
         private static float Step(GridSpec spec, bool horizontal)
         {
             if (!spec.AutoSpacing)
@@ -176,7 +189,7 @@ namespace GridRoadBuilder.Core
             {
                 int count = horizontal ? spec.BlocksX : spec.BlocksZ;
                 if (count <= 0 || spec.Fit == GridFit.Whole)
-                    count = Math.Max(1, (int)Math.Floor((totalSpan - 2 * delta) / spacing + .500001f));
+                    count = NearestCount(totalSpan, spacing, delta);
                 if (spec.Fit == GridFit.Whole) totalSpan = spacing * count + 2 * delta;
                 if (totalSpan + .001f < count * GridSpec.MinDragLengthMeters) return new List<float>();
                 var divisions = new List<float>(count + 1);

@@ -33,6 +33,11 @@ namespace GridRoadBuilder.Tool
         private bool _feedbackIsError;
         private bool _isBuilding;
         private bool _cursorSnappedToRoad;
+        private float _previewWidth;
+        private GridFit _previewFit;
+        private float _nextWorldCheck;
+        private uint _buildIndex;
+        private int _segmentCount, _buildingCount;
 
         public RoadPrefabCatalog Catalog
         {
@@ -284,10 +289,11 @@ namespace GridRoadBuilder.Tool
             if (!_isBuilding && _stateMachine.Stage == GridDrawStage.SelectingWidth &&
                 !_stateMachine.HoverPoint.Equals(hitXZ)) _feedbackMessage = null;
             _stateMachine.UpdateHover(hitXZ, angleSnap);
+            bool stale = RefreshChangedWorld();
 
             if (_stateMachine.Stage == GridDrawStage.SelectingWidth)
             {
-                RecomputePreview();
+                RecomputePreview(!stale);
             }
 
             UpdatePanelStatus();
@@ -518,7 +524,8 @@ namespace GridRoadBuilder.Tool
                     }
                 }
 
-                for (int i = 0; i < _currentPlan.Nodes.Count; i++)
+                bool far = cameraInfo.m_height > 600f;
+                for (int i = 0; !far && i < _currentPlan.Nodes.Count; i++)
                 {
                     GridNode node = _currentPlan.Nodes[i];
                     Vec2 nodeXZ = GetNodeXZ(i);
@@ -653,7 +660,28 @@ namespace GridRoadBuilder.Tool
             };
         }
 
-        private void RecomputePreview()
+        // 模拟仍会改变地形、水面和可用资金。定期刷新，点击建造时始终强制重验。
+        private bool RefreshChangedWorld()
+        {
+            if (Time.realtimeSinceStartup < _nextWorldCheck) return false;
+            _nextWorldCheck = Time.realtimeSinceStartup + 1f;
+            var sim = Singleton<SimulationManager>.instance;
+            var net = Singleton<NetManager>.instance;
+            var buildings = Singleton<BuildingManager>.instance;
+            if (sim == null || net == null || buildings == null) return false;
+            if (_buildIndex != sim.m_currentBuildIndex || _segmentCount != net.m_segmentCount ||
+                _buildingCount != buildings.m_buildingCount || net.m_nodesUpdated || net.m_segmentsUpdated)
+            {
+                _collisionChecker.RefreshSnapshot();
+                _buildIndex = sim.m_currentBuildIndex;
+                _segmentCount = net.m_segmentCount;
+                _buildingCount = buildings.m_buildingCount;
+            }
+            else _collisionChecker.InvalidateTerrain();
+            return true;
+        }
+
+        private void RecomputePreview(bool reuse = false)
         {
             if (_stateMachine.Stage != GridDrawStage.SelectingWidth)
             {
@@ -665,6 +693,10 @@ namespace GridRoadBuilder.Tool
             NetInfo perimRoad = _catalog.PerimeterRoad;
             NetInfo interRoad = _catalog.InteriorRoad ?? perimRoad;
             GridSpec spec = CurrentSpec();
+            float width = GridLayoutCalculator.PreviewWidth(spec);
+            if (reuse && _currentPlan != null && spec.Fit == _previewFit && width == _previewWidth) return;
+            _previewWidth = width;
+            _previewFit = spec.Fit;
             _currentPlan = GridLayoutCalculator.Calculate(spec);
             _currentValidation = _currentPlan.IsValid
                 ? _collisionChecker.Validate(

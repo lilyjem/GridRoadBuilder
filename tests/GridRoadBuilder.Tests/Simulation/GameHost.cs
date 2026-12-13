@@ -74,7 +74,9 @@ public class SimulationManager
 }
 public class TerrainManager
 {
-    public float SampleRawHeightSmooth(Vector3 v) => 0;
+    public int Samples;
+    public float Level;
+    public float SampleRawHeightSmooth(Vector3 v) { Samples++; return Level; }
     public float SampleRawHeightSmoothWithWater(Vector3 v, bool a, float b) => 0;
     public bool Flooded, WestWater;
     public bool HasWater(Vector2 p) => Flooded || (WestWater && p.x < -5);

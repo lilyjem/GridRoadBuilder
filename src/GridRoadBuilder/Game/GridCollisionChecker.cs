@@ -149,11 +149,36 @@ namespace GridRoadBuilder.Game
         private readonly Dictionary<ushort, RoadCurve> _curves = new Dictionary<ushort, RoadCurve>();
         private readonly ObstacleSpatialIndex _spatialIndex = new ObstacleSpatialIndex();
         private readonly List<AreaRect> _unlockedAreas = new List<AreaRect>();
-        private readonly List<ExistingRoadNode> _existingRoadNodes = new List<ExistingRoadNode>();
-        private readonly List<ExistingRoadSegment> _existingRoadSegments = new List<ExistingRoadSegment>();
+        private readonly SpatialCandidates<ExistingRoadNode> _existingRoadNodes = new SpatialCandidates<ExistingRoadNode>();
+        private readonly SpatialCandidates<ExistingRoadSegment> _existingRoadSegments = new SpatialCandidates<ExistingRoadSegment>();
+
+        private struct TerrainSample
+        {
+            internal float Ground, Surface;
+            internal bool Water;
+        }
+        private readonly Dictionary<Vec2, TerrainSample> _terrain = new Dictionary<Vec2, TerrainSample>();
+        private float[] _surface = new float[0];
+        private bool[] _wetNodes = new bool[0], _wetEdges = new bool[0];
+
+        private TerrainSample Sample(TerrainManager tm, Vec2 point)
+        {
+            if (tm == null) return default(TerrainSample);
+            if (_terrain.TryGetValue(point, out var sample)) return sample;
+            var pos = new Vector3(point.X, 0, point.Z);
+            sample.Ground = tm.SampleRawHeightSmooth(pos);
+            sample.Surface = tm.SampleRawHeightSmoothWithWater(pos, false, 0);
+            sample.Water = HasWaterAt(tm, point);
+            if (_terrain.Count > 32768) _terrain.Clear();
+            _terrain[point] = sample;
+            return sample;
+        }
+
+        public void InvalidateTerrain() => _terrain.Clear();
 
         public void RefreshSnapshot()
         {
+            _terrain.Clear();
             _curves.Clear();
             _spatialIndex.Clear();
             _unlockedAreas.Clear();
@@ -217,7 +242,7 @@ namespace GridRoadBuilder.Game
                             StartHeight = previous.y, EndHeight = next.y, HalfWidth = seg.Info.m_halfWidth
                         };
                         _spatialIndex.AddRoadSegment(piece.StartPos, piece.EndPos, piece.HalfWidth, s, startId, endId);
-                        _existingRoadSegments.Add(piece);
+                        _existingRoadSegments.Add(piece, piece.StartPos, piece.EndPos, piece.HalfWidth);
                         previous = next;
                     }
 
@@ -229,7 +254,7 @@ namespace GridRoadBuilder.Game
                             Position = p0,
                             Height = startNode.m_position.y,
                             HalfWidth = seg.Info.m_halfWidth
-                        });
+                        }, p0, p0, 0);
                     }
 
                     if ((endNode.m_flags & NetNode.Flags.Underground) == 0 && seenRoadNodes.Add(endId))
@@ -240,7 +265,7 @@ namespace GridRoadBuilder.Game
                             Position = p1,
                             Height = endNode.m_position.y,
                             HalfWidth = seg.Info.m_halfWidth
-                        });
+                        }, p1, p1, 0);
                     }
                 }
             }
@@ -293,30 +318,32 @@ namespace GridRoadBuilder.Game
         /// </summary>
         public bool TrySnapCursorToExistingRoad(Vec2 rawXZ, out Vec2 snappedXZ)
         {
+            var nodes = _existingRoadNodes.Query(rawXZ, rawXZ, GridAutomation.DefaultSnapNodeRadiusMeters);
             int nodeIdx = GridAutomation.FindNearestExistingNode(
                 rawXZ,
-                _existingRoadNodes,
+                nodes,
                 0f,
                 GridAutomation.DefaultSnapNodeRadiusMeters);
             if (nodeIdx >= 0)
             {
-                snappedXZ = _existingRoadNodes[nodeIdx].Position;
+                snappedXZ = nodes[nodeIdx].Position;
                 return true;
             }
 
             Vec2 proj;
             float projH;
             float t;
+            var pieces = _existingRoadSegments.Query(rawXZ,rawXZ,4f);
             int segIdx = GridAutomation.FindClosestSegmentPoint(
                 rawXZ,
-                _existingRoadSegments,
+                pieces,
                 4f,
                 out proj,
                 out projH,
                 out t);
             if (segIdx >= 0)
             {
-                var piece = _existingRoadSegments[segIdx];
+                var piece = pieces[segIdx];
                 var curve = _curves[piece.SegmentId];
                 snappedXZ = RoadCurve.XZ(curve.Position(curve.Project(rawXZ, piece.StartT, piece.EndT)));
                 return true;
@@ -357,26 +384,28 @@ namespace GridRoadBuilder.Game
             result.SourcePlan = plan;
             if (autoConnectRoads && _existingRoadSegments.Count > 0)
                 plan = RoadCoverage.Subdivide(plan, _existingRoadSegments,
-                    p => tm == null ? 0 : tm.SampleRawHeightSmooth(new Vector3(p.X,0,p.Z)));
+                    p => Sample(tm,p).Ground);
             result.EffectivePlan = plan;
             int nodeCount = plan.Nodes.Count;
             int segCount = plan.Segments.Count;
 
             float[] rawHeights = new float[nodeCount];
-            float[] waterHeights = new float[nodeCount];
-            bool[] nodeOverWater = new bool[nodeCount];
-            bool[] segOverWater = new bool[segCount];
+            if (_surface.Length < nodeCount)
+            {
+                _surface = new float[nodeCount];
+                _wetNodes = new bool[nodeCount];
+            }
+            if (_wetEdges.Length < segCount) _wetEdges = new bool[segCount];
+            var waterHeights = _surface;
+            var nodeOverWater = _wetNodes;
+            var segOverWater = _wetEdges;
 
             for (int i = 0; i < nodeCount; i++)
             {
-                Vec2 pos = plan.Nodes[i].Position;
-                Vector3 v3 = new Vector3(pos.X, 0f, pos.Z);
-                if (tm != null)
-                {
-                    rawHeights[i] = tm.SampleRawHeightSmooth(v3);
-                    waterHeights[i] = tm.SampleRawHeightSmoothWithWater(v3, false, 0f);
-                    nodeOverWater[i] = HasWaterAt(tm, pos);
-                }
+                var sample = Sample(tm, plan.Nodes[i].Position);
+                rawHeights[i] = sample.Ground;
+                waterHeights[i] = sample.Surface;
+                nodeOverWater[i] = sample.Water;
             }
 
             for (int i = 0; i < segCount; i++)
@@ -385,7 +414,7 @@ namespace GridRoadBuilder.Game
                 Vec2 p0 = plan.Nodes[seg.StartNodeIndex].Position;
                 Vec2 p1 = plan.Nodes[seg.EndNodeIndex].Position;
                 Vec2 mid = Vec2.Lerp(p0, p1, 0.5f);
-                segOverWater[i] = tm != null && (nodeOverWater[seg.StartNodeIndex] || nodeOverWater[seg.EndNodeIndex] || HasWaterAt(tm, mid));
+                segOverWater[i] = tm != null && (nodeOverWater[seg.StartNodeIndex] || nodeOverWater[seg.EndNodeIndex] || Sample(tm, mid).Water);
             }
 
             result.RawTerrainHeights = rawHeights;
@@ -433,14 +462,15 @@ namespace GridRoadBuilder.Game
                 for (int i = 0; i < nodeCount; i++)
                 {
                     Vec2 pos = plan.Nodes[i].Position;
+                    var nodes = _existingRoadNodes.Query(pos,pos,GridAutomation.DefaultSnapNodeRadiusMeters);
                     int matchIdx = GridAutomation.FindNearestExistingNode(
                         pos,
-                        _existingRoadNodes,
+                        nodes,
                         0f,
                         GridAutomation.DefaultSnapNodeRadiusMeters);
                     if (matchIdx >= 0)
                     {
-                        ExistingRoadNode existing = _existingRoadNodes[matchIdx];
+                        ExistingRoadNode existing = nodes[matchIdx];
                         if (Math.Abs(existing.Height - result.NodeHeights[i]) <= 4f && usedExistingNodes.Add(existing.NodeId))
                         {
                             result.SnappedNodeIds[i] = existing.NodeId;
@@ -454,16 +484,17 @@ namespace GridRoadBuilder.Game
                     Vec2 proj;
                     float projH;
                     float t;
+                    var pieces = _existingRoadSegments.Query(pos,pos,3.5f);
                     int segIdx = GridAutomation.FindClosestSegmentPoint(
                         pos,
-                        _existingRoadSegments,
+                        pieces,
                         3.5f,
                         out proj,
                         out projH,
                         out t);
                     if (segIdx >= 0)
                     {
-                        var piece = _existingRoadSegments[segIdx];
+                        var piece = pieces[segIdx];
                         var curve = _curves[piece.SegmentId];
                         t = curve.Project(pos, piece.StartT, piece.EndT);
                         if (t <= 0.001f || t >= 0.999f) continue;
@@ -487,7 +518,7 @@ namespace GridRoadBuilder.Game
                     var axis = (plan.Nodes[b].Position - plan.Nodes[a].Position).Normalized;
                     if (Math.Abs(Vec2.Cross(da, axis)) <= 1.5f || (da - db).LengthSq > 2.25f) continue;
                     if (!GridAutomation.IsSegmentCoveredByExistingRoad(result.SnappedPositions[a],
-                        result.SnappedPositions[b], _existingRoadSegments, 1.5f)) continue;
+                        result.SnappedPositions[b], _existingRoadSegments.Query(result.SnappedPositions[a],result.SnappedPositions[b],1.5f), 1.5f)) continue;
                     foreach (int n in new[] { a, b })
                     {
                         result.SnappedNodeIds[n] = result.SplitTargetSegmentIds[n] = 0;
@@ -514,9 +545,10 @@ namespace GridRoadBuilder.Game
                         continue;
                     }
 
+                    var nodes = _existingRoadNodes.Query(node.Position,node.Position,GridAutomation.DefaultMaxConnectorLengthMeters);
                     int matchIdx = GridAutomation.FindNearestExistingNode(
                         node.Position,
-                        _existingRoadNodes,
+                        nodes,
                         GridAutomation.DefaultSnapNodeRadiusMeters,
                         GridAutomation.DefaultMaxConnectorLengthMeters);
                     if (matchIdx < 0)
@@ -524,7 +556,7 @@ namespace GridRoadBuilder.Game
                         continue;
                     }
 
-                    ExistingRoadNode existing = _existingRoadNodes[matchIdx];
+                    ExistingRoadNode existing = nodes[matchIdx];
                     if (usedExistingNodes.Contains(existing.NodeId) || Math.Abs(existing.Height - result.NodeHeights[i]) > 4f)
                     {
                         continue;
@@ -597,7 +629,8 @@ namespace GridRoadBuilder.Game
                     result.ConflictCount++;
                     continue;
                 }
-                if (autoConnectRoads && RoadCoverage.Full(RoadCoverage.Measure(p0, p1, _existingRoadSegments, 1.5f,
+                var nearby = autoConnectRoads ? _existingRoadSegments.Query(p0,p1,1.5f) : null;
+                if (nearby != null && nearby.Count > 0 && RoadCoverage.Full(RoadCoverage.Measure(p0, p1, nearby, 1.5f,
                     result.NodeHeights[seg.StartNodeIndex], result.NodeHeights[seg.EndNodeIndex], matched), Vec2.Distance(p0, p1)))
                 {
                     foreach (ushort id in matched) result.ReusedRoads[id] = seg.IsPerimeter;
