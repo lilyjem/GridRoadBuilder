@@ -272,10 +272,25 @@ namespace GridRoadBuilder.Game
                 if (!_removedNodes.Contains(id)) throw new InvalidOperationException("节点未移除");
             }
             foreach (var pair in _restored) history.Remap(pair.Key, pair.Value, Originals[pair.Key].Road.m_buildIndex);
-            Refund(economy);
+            if (RefundBalance(economy) > 0)
+                throw new InvalidOperationException("退款尚未完成，请再次撤销以退回余额");
         }
 
-        internal void Refund(EconomyManager economy)
+        internal void RefundFailedBuild(EconomyManager economy)
+        {
+            // 失败建造不在撤销栈里。仅在确实收到部分退款时重试，并限制单帧调用次数。
+            int remaining = TotalCost;
+            for (int attempt = 0; attempt < 32; attempt++)
+            {
+                int before = remaining;
+                remaining = RefundBalance(economy);
+                if (remaining == 0) return;
+                if (remaining >= before) break;
+            }
+            throw new InvalidOperationException(string.Format("资金系统仍有 ₡{0:N2} 未退回，请核对余额", remaining / 100m));
+        }
+
+        private int RefundBalance(EconomyManager economy)
         {
             int roads = TotalCost - PipeCost;
             if (roads > _refunded)
@@ -284,8 +299,7 @@ namespace GridRoadBuilder.Game
             if (PipeCost > _pipeRefunded)
                 _pipeRefunded += economy.AddResource(EconomyManager.Resource.RefundAmount, PipeCost - _pipeRefunded,
                     ItemClass.Service.Water, ItemClass.SubService.None, ItemClass.Level.Level1);
-            if (_refunded + _pipeRefunded < TotalCost)
-                throw new InvalidOperationException("退款尚未完成，请再次撤销以退回余额");
+            return TotalCost - _refunded - _pipeRefunded;
         }
     }
 }

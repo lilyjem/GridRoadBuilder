@@ -88,6 +88,32 @@ namespace GridRoadBuilder.Tests.Simulation
         }
 
         [Fact]
+        public void FailedBuildRecoversShortRefundWithoutUndoHistory()
+        {
+            economy.ChargeLimit=17;
+            economy.RefundLimit=7;
+            Assert.False(Build());
+            AssertUntouched();
+        }
+
+        [Fact]
+        public void FailedRefundDoesNotDirectPlayerToUndoAnUnrelatedRoad()
+        {
+            Assert.True(Build());
+            foreach(var node in plan.Nodes) node.Position+=new Vec2(300,0);
+            economy.ChargeLimit=17;
+            economy.RefundLimit=0;
+            string reason=null;
+            GridRoadBuilderExecutor.BuildGridAsync(plan,Preview(),road,road,GridZoneMode.None,false,history,
+                (ok,msg)=>{ Assert.False(ok); reason=msg; });
+            Assert.DoesNotContain("再次撤销",reason);
+            Assert.Contains("0.17",reason);
+            Assert.Equal(1,history.Count);
+            Assert.Equal(5u,net.m_segments.ItemCount());
+            Assert.Equal(67983,economy.Balance);
+        }
+
+        [Fact]
         public void ExplicitZeroConstructionCostCanBuild()
         {
             road.m_netAI.CostPerMeter=0;

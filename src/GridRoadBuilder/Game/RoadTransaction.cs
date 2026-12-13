@@ -122,7 +122,7 @@ namespace GridRoadBuilder.Game
                         Attempt(() => _net.ReleaseNode(id), errors);
                 }
             if (Record.TotalCost > 0)
-                Attempt(() => Record.Refund(_economy), errors);
+                Attempt(() => Record.RefundFailedBuild(_economy), errors);
             if (errors.Count != 0) throw new InvalidOperationException(string.Join("，", errors.ToArray()));
         }
 
