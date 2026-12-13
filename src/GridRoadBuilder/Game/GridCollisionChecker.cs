@@ -25,6 +25,7 @@ namespace GridRoadBuilder.Game
         internal NetInfo CollectorRoad;
         internal NetInfo[] SegmentRoads;
         internal int[] Directions;
+        internal ZonePreview Zoning { get; set; }
         public float NodeRadius, ConnectorLength, MaximumSlope, TargetSlope, Clearance;
         public bool TerrainAdaptation;
         public bool AutoConnectRoads;

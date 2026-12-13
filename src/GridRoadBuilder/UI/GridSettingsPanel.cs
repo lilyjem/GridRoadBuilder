@@ -49,6 +49,9 @@ namespace GridRoadBuilder.UI
             RefreshControls();
         }
         private UIButton _autoSpacingButton;
+        private UILabel _zoneStats;
+        private UIDropDown _zoneChoice;
+        private UIButton _showZones;
         private UIDropDown _traffic;
         private UIButton _reverse;
         private UIButton _perimeterButton;
@@ -181,6 +184,8 @@ namespace GridRoadBuilder.UI
                 _rows.selectedIndex = Mathf.Clamp(ModSettings.BlocksZ.value, 0, 100);
                 _cols.isEnabled = _rows.isEnabled = _fit.selectedIndex == (int)GridFit.Equal;
                 int zoneIdx = (int)GridAutomation.ClampZoneMode(ModSettings.AutoZoneMode.value);
+                _zoneChoice.selectedIndex = zoneIdx;
+                _showZones.text = ModSettings.ShowZones.value ? "预览开" : "预览关";
                 if (_zoneModeDropDown != null && _zoneModeDropDown.items != null && _zoneModeDropDown.items.Length > 0)
                 {
                     _zoneModeDropDown.selectedIndex = Mathf.Clamp(zoneIdx, 0, _zoneModeDropDown.items.Length - 1);
@@ -232,6 +237,8 @@ namespace GridRoadBuilder.UI
                 return;
             }
 
+            _zoneStats.text = validation?.Zoning?.Description ??
+                (ModSettings.ShowZones.value ? "绘制选区后显示预计分区统计" : "分区预览已关闭");
             switch (stage)
             {
                 case GridDrawStage.Idle:
@@ -290,6 +297,7 @@ namespace GridRoadBuilder.UI
                     break;
             }
 
+            _validationLabel.tooltip = !string.IsNullOrEmpty(feedbackMessage) ? feedbackMessage : validation?.SummaryText ?? "";
             if (!string.IsNullOrEmpty(feedbackMessage))
             {
                 _validationLabel.text = feedbackMessage;
@@ -330,7 +338,7 @@ namespace GridRoadBuilder.UI
             title.text = "格网道路";
             title.tooltip = "Grid Road Builder v" + GridRoadBuilderMod.ModVersion;
             _pageSelector = CreateDropDown(101, 6, 138, 26);
-            _pageSelector.items = new[] { "基本绘制", "路网设置" };
+            _pageSelector.items = new[] { "基本绘制", "路网设置", "分区预览" };
             _pageSelector.selectedIndex = 0;
             _pageSelector.eventSelectedIndexChanged += (c, index) => ShowPage(index);
             title.textScale = 0.92f;
@@ -516,11 +524,7 @@ namespace GridRoadBuilder.UI
                 zoneLabels[i] = GridAutomation.GetZoneModeLabel((GridZoneMode)i);
             }
             _zoneModeDropDown.items = zoneLabels;
-            _zoneModeDropDown.eventSelectedIndexChanged += (c, index) =>
-            {
-                if (_suppressDropdownEvents) return;
-                ModSettings.AutoZoneMode.value = (int)GridAutomation.ClampZoneMode(index);
-            };
+            _zoneModeDropDown.eventSelectedIndexChanged += (c, index) => SetZoneMode(index);
 
             // Collision block toggle
             y += 34f;
@@ -533,6 +537,8 @@ namespace GridRoadBuilder.UI
 
             BeginPage();
             BuildNetworkPage();
+            BeginPage();
+            BuildZonePage(zoneLabels);
             _buildingPage = null;
             ShowPage(0);
 
@@ -589,6 +595,38 @@ namespace GridRoadBuilder.UI
             menu.items = options;
             menu.eventSelectedIndexChanged += (c, i) => { if (i >= 0) SetFit(setting, canDisable ? i : i + 1); };
             return menu;
+        }
+
+        private void SetZoneMode(int index)
+        {
+            if (_suppressDropdownEvents || index < 0) return;
+            ModSettings.AutoZoneMode.value = (int)GridAutomation.ClampZoneMode(index);
+            _tool?.SyncPanelFromSettings();
+        }
+
+        private void BuildZonePage(string[] labels)
+        {
+            _zoneChoice = CreateDropDown(14, 46, 245, 27);
+            _zoneChoice.items = labels;
+            _zoneChoice.eventSelectedIndexChanged += (c,i) => SetZoneMode(i);
+            _showZones = CreateSmallButton("", 265, 46, 89, 27);
+            _showZones.eventClick += (c,p) =>
+            {
+                ModSettings.ShowZones.value = !ModSettings.ShowZones.value;
+                _tool?.SyncPanelFromSettings();
+            };
+            string[] legend = { "空地", "低密住宅", "高密住宅", "低密商业", "高密商业", "工业", "办公" };
+            for (int i = 0; i < legend.Length; i++)
+            {
+                var label = CreateLabel(legend[i], 14 + i % 4 * 86, 82 + (i / 4) * 21, 84);
+                label.textColor = GridRoadTool.ZoneColor((GridZoneMode)i);
+            }
+            _zoneStats = CreateLabel("", 14, 131, 340);
+            _zoneStats.height = 44;
+            var detail = CreateLabel("比例以选区内完整的 8 米格为分母。碎格为未拼成同用途 4×4 地块的格子。实际分区受地形、建筑与路口影响。", 14, 178, 340);
+            detail.wordWrap = true;
+            detail.height = 60;
+            detail.tooltip = "按地面道路两侧各四格估算，不计桥梁、高架及选区外。缩近地图可见着色。建造后报告实际写入格数。";
         }
 
         private void SetEdges(GridEdges mask)

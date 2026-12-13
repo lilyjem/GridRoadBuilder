@@ -65,6 +65,7 @@ public class NetInfo
 public class RoadAI
 {
     public NetInfo m_bridgeInfo, m_elevatedInfo;
+    public bool m_enableZoning=true;
     public int MaintenancePerCell=25, CostPerMeter=100;
     public int GetMaintenanceCost(Vector3 a,Vector3 b)
     {

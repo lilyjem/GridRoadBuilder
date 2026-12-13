@@ -540,6 +540,17 @@ namespace GridRoadBuilder.Tool
                 float perimWidth = perimRoad != null ? perimRoad.m_halfWidth * 2f : GridSpec.DefaultRoadHalfWidthMeters * 2f;
                 float interWidth = interRoad != null ? interRoad.m_halfWidth * 2f : GridSpec.DefaultRoadHalfWidthMeters * 2f;
 
+                var zones = _currentValidation?.Zoning;
+                if (zones != null && cameraInfo.m_height < 900f)
+                {
+                    foreach (var span in zones.Spans)
+                    {
+                        Color fill = ZoneColor(span.Mode);
+                        fill.a = .45f;
+                        DrawLineXZ(overlay, tm, cameraInfo, span.From, span.To, 7.6f, fill);
+                    }
+                }
+
                 for (int i = 0; i < _currentPlan.Segments.Count; i++)
                 {
                     GridSegment seg = _currentPlan.Segments[i];
@@ -819,7 +830,13 @@ namespace GridRoadBuilder.Tool
                     connect, ModSettings.SnapRadius.value, ModSettings.ConnectorLength.value,
                     ModSettings.MaximumSlope.value / 100f, ModSettings.TargetSlope.value / 100f, ModSettings.Clearance.value, _catalog.CollectorRoad)
                 : null;
-            if (_currentValidation != null) _currentPlan = _currentValidation.EffectivePlan;
+            if (_currentValidation != null)
+            {
+                _currentPlan = _currentValidation.EffectivePlan;
+                if (ModSettings.ShowZones.value)
+                    _currentValidation.Zoning = ZonePreview.Estimate(_currentValidation,
+                        GridAutomation.ClampZoneMode(ModSettings.AutoZoneMode.value));
+            }
         }
 
         private void UpdatePanelStatus()
@@ -964,6 +981,20 @@ namespace GridRoadBuilder.Tool
             float ya = tm != null ? tm.SampleRawHeightSmooth(new Vector3(a.X, 0f, a.Z)) : 0f;
             float yb = tm != null ? tm.SampleRawHeightSmooth(new Vector3(b.X, 0f, b.Z)) : 0f;
             DrawLine3D(overlay, cameraInfo, new Vector3(a.X, ya, a.Z), new Vector3(b.X, yb, b.Z), width, color);
+        }
+
+        internal static Color ZoneColor(GridZoneMode mode)
+        {
+            switch (mode)
+            {
+                case GridZoneMode.ResidentialLow: return new Color(.54f,1f,.28f);
+                case GridZoneMode.ResidentialHigh: return new Color(.08f,.75f,.38f);
+                case GridZoneMode.CommercialLow: return new Color(.3f,.8f,1f);
+                case GridZoneMode.CommercialHigh: return new Color(.22f,.42f,1f);
+                case GridZoneMode.Industrial: return new Color(1f,.81f,.18f);
+                case GridZoneMode.Office: return new Color(.75f,.44f,1f);
+                default: return new Color(.8f,.82f,.85f);
+            }
         }
 
         private static void DrawDirection(OverlayEffect overlay, RenderManager.CameraInfo camera,

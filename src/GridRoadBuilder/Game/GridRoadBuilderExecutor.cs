@@ -163,12 +163,12 @@ namespace GridRoadBuilder.Game
             }
 
             tx.Commit(selection.EstimatedCost, perimeter.m_class);
-            int blocks = zone == GridZoneMode.None || zm == null ? 0 :
+            int cells = zone == GridZoneMode.None || zm == null ? 0 :
                 ApplyAutoZoning(nm, zm, grid, outer, elevations, zone, plan, selection, tx.Record, zoneOutside);
             tx.Record.Capture(nm);
             int connections = tx.Junctions.Count + selection.SnappedNodeCount + selection.AutoConnectors.Count;
-            tx.Record.Summary = string.Format("{0}×{1} 网格，{2} 段新路，₡{3:N0}，连路 {4}，分区 {5} 块",
-                plan.Columns, plan.Rows, tx.Record.SegmentIds.Count, selection.EstimatedCost / 100, connections, blocks);
+            tx.Record.Summary = string.Format("{0}×{1} 网格，{2} 段新路，₡{3:N0}，连路 {4}，实际分区 {5} 格",
+                plan.Columns, plan.Rows, tx.Record.SegmentIds.Count, selection.EstimatedCost / 100, connections, cells);
         }
 
         private static void SplitExistingSegmentForNodes(RoadTransaction tx, NetManager nm, ushort existingSegId,
@@ -316,24 +316,24 @@ namespace GridRoadBuilder.Game
                 ushort id = pair.Key;
                 var block = blocks[id];
                 if ((block.m_flags & (ZoneBlock.FLAG_CREATED | ZoneBlock.FLAG_DELETED)) != ZoneBlock.FLAG_CREATED) continue;
-                ulong available = block.m_valid & ~(block.m_shared | block.m_occupied1 | block.m_occupied2);
-                Vec2 axis = new Vec2((float)Math.Cos(block.m_angle), (float)Math.Sin(block.m_angle)) * GridSpec.CellSizeMeters;
+                ulong available = ZoneCells.Available(block);
+                Vec2 axis = ZoneCells.Axis(block);
                 bool dirty = false;
                 for (int z = 0; z < block.RowCount; z++)
                 for (int x = 0; x < ZoneBlock.COLUMN_COUNT; x++)
                 {
                     if ((available & (1UL << (8 * z + x))) == 0 || block.GetZone(x,z) != ItemClass.Zone.Unzoned) continue;
-                    var point = RoadCurve.XZ(block.m_position) + axis * (x - 3.5f) + axis.PerpendicularRight * (z - 3.5f);
+                    var point = ZoneCells.Center(block, axis, x, z);
                     if (!outside.Contains(id) && !plan.Contains(point)) continue;
                     if (!blocks[id].SetZone(x,z,pair.Value)) continue;
                     if (existing.Contains(id))
                         record.ZoneEdits.Add(new ZoneEdit(id, block, x, z, pair.Value));
+                    changed++;
                     dirty = true;
                 }
                 if (dirty)
                 {
                     blocks[id].RefreshZoning(id);
-                    changed++;
                 }
             }
             return changed;
