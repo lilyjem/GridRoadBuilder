@@ -17,7 +17,7 @@ namespace GridRoadBuilder.Core
         public int Snap = 14, Connector = 36, SnapAngle = 15;
         public GridEdges Edges = GridEdges.All;
         public bool MainAlongV;
-        public int Stagger = 32, BranchCells = 10;
+        public int Stagger = 32, BranchCells = GridSpec.DefaultBranchCells, JunctionCells = GridSpec.DefaultJunctionCells;
         public LayoutKind Pattern;
         public bool Pipes;
         public TrafficPattern Traffic;
@@ -29,7 +29,8 @@ namespace GridRoadBuilder.Core
         {
             Name = (Name ?? "").Trim();
             if (Name.Length == 0) throw new ArgumentException("请输入预设名称");
-            if (BranchCells != GridSpec.ClampSpacing(BranchCells) || Stagger < 16 || Stagger > 160 || X != GridSpec.ClampSpacing(X) || Z != GridSpec.ClampSpacing(Z) ||
+            if (JunctionCells < GridSpec.MinJunctionCells || JunctionCells > GridSpec.MaxJunctionCells ||
+                BranchCells != GridSpec.ClampSpacing(BranchCells) || Stagger < 16 || Stagger > 160 || X != GridSpec.ClampSpacing(X) || Z != GridSpec.ClampSpacing(Z) ||
                 !GridSpec.ValidSpan(Length) || !GridSpec.ValidSpan(Width) || Rows < 0 || Rows > 100 ||
                 Columns < 0 || Columns > 100 || Access < 1 || Access > 100 ||
                 BlocksX < 0 || BlocksX > 100 || BlocksZ < 0 || BlocksZ > 100 ||
@@ -57,7 +58,7 @@ namespace GridRoadBuilder.Core
                 new LayoutPreset { Name = "工业区", X = 14, Z = 22, Zone = GridZoneMode.Industrial },
                 new LayoutPreset { Name = "商业中心", Z = 14, Zone = GridZoneMode.CommercialHigh, Rows = 3, Columns = 3 },
                 new LayoutPreset { Name = "超级街区", Rows = 4, Columns = 4, Access = 2, Zone = GridZoneMode.ByRoad },
-                new LayoutPreset { Name = "低密郊区", Pattern = LayoutKind.DeadEnds, BranchCells = 14, Z = 20 },
+                new LayoutPreset { Name = "低密郊区", Pattern = LayoutKind.DeadEnds, BranchCells = 24, JunctionCells = 12, Z = 20 },
                 new LayoutPreset { Name = "美式棋盘格", X = 12, Z = 20, Fit = GridFit.Whole, Zone = GridZoneMode.MixedOuterComLowInnerResLow }
             };
             if (!string.IsNullOrEmpty(oneWay))

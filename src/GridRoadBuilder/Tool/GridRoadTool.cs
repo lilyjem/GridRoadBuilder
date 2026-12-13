@@ -1021,6 +1021,7 @@ namespace GridRoadBuilder.Tool
                 SpacingZCells = GridSpec.ClampSpacing(ModSettings.SpacingZCells.value),
                 Pattern = (LayoutKind)Mathf.Clamp(ModSettings.Pattern.value, 0, 3),
                 BranchCells = ModSettings.BranchCells.value,
+                JunctionCells = ModSettings.JunctionCells.value,
                 MainAlongV = ModSettings.MainAlongV.value,
                 Stagger = ModSettings.Stagger.value,
                 Pipes = ModSettings.Pipes.value,

@@ -89,7 +89,7 @@ namespace GridRoadBuilder
         {
             return new LayoutPreset
             {
-                Pattern = (LayoutKind)Pattern.value, BranchCells = BranchCells.value,
+                Pattern = (LayoutKind)Pattern.value, BranchCells = BranchCells.value, JunctionCells = JunctionCells.value,
                 Stagger = Stagger.value, MainAlongV = MainAlongV.value,
                 Name = name, Pipes = Pipes.value, Arterial = catalog.PerimeterRoad?.name, Collector = catalog.CollectorRoad?.name,
                 Local = catalog.InteriorRoad?.name, X = SpacingXCells.value, Z = SpacingZCells.value,
@@ -109,6 +109,7 @@ namespace GridRoadBuilder
             preset.Validate();
             Pattern.value = (int)preset.Pattern;
             BranchCells.value = preset.BranchCells;
+            JunctionCells.value = preset.JunctionCells;
             Stagger.value = preset.Stagger;
             MainAlongV.value = preset.MainAlongV;
             Pipes.value = preset.Pipes;
@@ -184,7 +185,8 @@ namespace GridRoadBuilder
             ZonePercent[3].value, ZonePercent[4].value);
 
         public static readonly SavedInt Pattern = new SavedInt("GridRoadBuilder_Pattern", SettingsFileName, 0, true);
-        public static readonly SavedInt BranchCells = new SavedInt("GridRoadBuilder_BranchCells", SettingsFileName, 10, true);
+        public static readonly SavedInt BranchCells = new SavedInt("GridRoadBuilder_BranchCells", SettingsFileName, GridSpec.DefaultBranchCells, true);
+        public static readonly SavedInt JunctionCells = new SavedInt("GridRoadBuilder_JunctionCells", SettingsFileName, GridSpec.DefaultJunctionCells, true);
         public static readonly SavedInt Stagger = new SavedInt("GridRoadBuilder_Stagger", SettingsFileName, 32, true);
         public static readonly SavedBool MainAlongV = new SavedBool("GridRoadBuilder_MainAlongV", SettingsFileName, false, true);
         public static readonly SavedBool AdvancedEdit = new SavedBool("GridRoadBuilder_AdvancedEdit", SettingsFileName, false, true);

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace GridRoadBuilder.Core
 {
@@ -9,8 +8,7 @@ namespace GridRoadBuilder.Core
     internal sealed class BranchLayout
     {
         private readonly GridPlan _plan;
-        private readonly GridSpec _spec;
-        private readonly float _length, _depth, _spacing, _shift;
+        private readonly float _length, _depth, _gap, _spacing, _shift;
         private readonly List<float> _rows;
         private readonly List<float>[] _cuts;
         private readonly Dictionary<Vec2,int> _nodes = new Dictionary<Vec2,int>();
@@ -20,25 +18,69 @@ namespace GridRoadBuilder.Core
         internal BranchLayout(GridPlan plan, GridSpec spec)
         {
             _plan = plan;
-            _spec = spec;
             _vertical = spec.MainAlongV;
             _length = _vertical ? plan.WidthMeters : plan.LengthMeters;
             _depth = _vertical ? plan.LengthMeters : plan.WidthMeters;
-            _spacing = GridSpec.ClampSpacing(spec.BranchCells) * GridSpec.CellSizeMeters;
-            _shift = Math.Max(16,Math.Min(_spacing-16,spec.Stagger));
             _left = spec.HasEdge(!_vertical,false);
             _right = spec.HasEdge(!_vertical,true);
             _bottom = spec.HasEdge(_vertical,false);
             _top = spec.HasEdge(_vertical,true);
-            _rows = plan.Pattern == LayoutKind.Staggered ? new List<float>(_vertical ? plan.UOffsets : plan.VOffsets)
-                : new List<float> { 0, _depth*.5f, _depth };
+
+            // 两侧交替接入时，一次同侧间距里有两个路口间距。
+            _gap = JunctionGap(spec);
+            _spacing = Math.Max(2 * _gap, GridSpec.ClampSpacing(spec.BranchCells) * GridSpec.CellSizeMeters);
+            _rows = LayoutRows();
+            float room = Math.Min(_spacing - _gap, _length - 2 * _gap);
+            if (plan.Pattern == LayoutKind.Staggered && _rows.Count > 2)
+                _shift = Math.Max(_gap, Math.Min(spec.Stagger, room));
+            else if (plan.Pattern == LayoutKind.Fishbone)
+                _shift = Math.Min(Math.Min(spec.Stagger, _depth * .325f), room * .5f);
+            plan.MinJunctionMeters = _gap;
+            plan.BranchSpacingMeters = _spacing;
+            plan.StaggerMeters = _shift;
             _cuts = _rows.ConvertAll(z => new List<float> { 0, _length }).ToArray();
+        }
+
+        private static float JunctionGap(GridSpec spec)
+        {
+            int cells = Math.Max(GridSpec.MinJunctionCells, Math.Min(GridSpec.MaxJunctionCells, spec.JunctionCells));
+            float widest = Math.Max(spec.RoadHalfWidthMeters, spec.CollectorHalfWidth);
+            if (spec.IncludePerimeter && spec.Edges != GridEdges.None)
+                widest = Math.Max(widest, spec.PerimeterHalfWidth);
+            // 扣除两端各半幅路面后，至少保留四格直路。
+            int widthCells = (int)Math.Ceiling(2 * widest / GridSpec.CellSizeMeters);
+            return Math.Max(cells, widthCells + 4) * GridSpec.CellSizeMeters;
+        }
+
+        private List<float> LayoutRows()
+        {
+            if (_plan.Pattern != LayoutKind.Staggered) return new List<float> { 0, _depth * .5f, _depth };
+            var offsets = _vertical ? _plan.UOffsets : _plan.VOffsets;
+            // 末排余量不足或旧预设行距过密时，减少排数并均分，保留选区边界。
+            for (int i = 1; i < offsets.Length; i++)
+            {
+                if (offsets[i] - offsets[i-1] >= _gap - .001f && _length >= 3 * _gap) continue;
+                int count = _length < 3 * _gap ? 1 : Math.Max(1, Math.Min(offsets.Length - 1, (int)(_depth / _gap)));
+                offsets = new float[count + 1];
+                for (int j = 1; j < count; j++) offsets[j] = _depth * j / count;
+                offsets[count] = _depth;
+                if (_vertical) { _plan.UOffsets = offsets; _plan.Columns = offsets.Length; }
+                else { _plan.VOffsets = offsets; _plan.Rows = offsets.Length; }
+                break;
+            }
+            return new List<float>(offsets);
         }
 
         internal GridPlan Build()
         {
-            if (_depth < 32) return GridPlan.Invalid("选区过窄，支路至少需要 16 米");
-            if (_plan.Pattern == LayoutKind.Staggered) Staggered();
+            bool staggered = _plan.Pattern == LayoutKind.Staggered;
+            float minLength = (staggered ? 2 : 3)*_gap;
+            float minDepth = (staggered ? 1 : 2)*_gap;
+            if (_length < minLength || _depth < minDepth)
+                return GridPlan.Invalid(string.Format("路口间距 {0:0} 米，主方向至少 {1:0} 米，横向至少 {2:0} 米。请扩大选区或调小路口间距",_gap,minLength,minDepth));
+            if (staggered && _rows.Count == 2 && !_top && !_bottom)
+                return GridPlan.Invalid("没有横向道路连接支路，请开启外围道路或扩大选区");
+            if (staggered) Staggered();
             else Spine();
             int lines = 0;
             for (int row = 0; row < _rows.Count; row++)
@@ -73,11 +115,8 @@ namespace GridRoadBuilder.Core
             for (int band = 0; band+1 < _rows.Count; band++)
             {
                 float offset = band % 2 == 0 ? 0 : _shift;
-                float start = _spacing + offset;
-                if (_length - start < 16) start = _spacing*.5f + (band % 2 == 0 ? -8 : 8);
-                for (float x = start; x <= _length-16; x += _spacing)
+                for (float x = _gap + offset; x <= _length-_gap; x += _spacing)
                 {
-                    if (x < 16 || !Fits(band,x) || !Fits(band+1,x)) { _plan.ShortSegments++; continue; }
                     _cuts[band].Add(x);
                     _cuts[band+1].Add(x);
                     Emit(new Vec2(x,_rows[band]),new Vec2(x,_rows[band+1]),false,false,++_branches);
@@ -85,11 +124,10 @@ namespace GridRoadBuilder.Core
             }
         }
 
-        private bool Fits(int row, float x) => !_cuts[row].Any(p=>Math.Abs(p-x)<16);
-
         private void Spine()
         {
             float mid = _depth*.5f;
+            float first = Math.Min(_spacing*.5f,_length/3);
             for (int side = 0; side < 2; side++)
             {
                 int row = 2*side;
@@ -97,15 +135,14 @@ namespace GridRoadBuilder.Core
                 bool join = _plan.Pattern == LayoutKind.Fishbone || (frame && !_left && !_right);
                 float tipZ = _rows[row];
                 float length = mid - Math.Min(32,mid*.4f);
-                float start = _spacing * (side == 0 ? .5f : 1);
-                if (start > _length-16) start = _length*.5f + (side == 0 ? -8 : 8);
-                for (float x = start; x <= _length-16; x += _spacing)
+                for (float x = first*(side+1); x <= _length-_gap; x += _spacing)
                 {
-                    if (x < 16 || !Fits(1,x)) { _plan.ShortSegments++; continue; }
                     float tipX = x;
                     if (_plan.Pattern == LayoutKind.Fishbone)
-                        tipX += Math.Min(_shift,Math.Min(mid*.65f,_spacing*.5f));
-                    if (tipX > _length-16 || (!join && length < 16)) { _plan.ShortSegments++; continue; }
+                    {
+                        // 末端斜支路转向选区内侧，避免在外围道路的转角旁再插入路口。
+                        tipX += x+_shift <= _length-_gap ? _shift : -_shift;
+                    }
                     if (join && frame) _cuts[row].Add(tipX);
                     _cuts[1].Add(x);
                     float end = join ? tipZ : mid + (side == 0 ? -length : length);

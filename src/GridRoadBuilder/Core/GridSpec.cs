@@ -16,6 +16,10 @@ namespace GridRoadBuilder.Core
         public const float CellSizeMeters = 8f;
         public const int MinSpacingCells = 4;
         public const int MaxSpacingCells = 40;
+        public const int MinJunctionCells = 6;
+        public const int MaxJunctionCells = 20;
+        public const int DefaultJunctionCells = 10;
+        public const int DefaultBranchCells = 2 * DefaultJunctionCells;
         public const int DefaultSpacingXCells = 10;
         public const int DefaultSpacingZCells = 18;
         public const float MaxSegmentLengthMeters = 96f;
@@ -31,7 +35,7 @@ namespace GridRoadBuilder.Core
         public GridFit Fit;
         public ZoneMix Mix = ZoneMix.Default;
         public bool MainAlongV;
-        public int Stagger = 32, BranchCells = 10;
+        public int Stagger = 32, BranchCells = DefaultBranchCells, JunctionCells = DefaultJunctionCells;
         public LayoutKind Pattern;
         public bool Pipes;
         public TrafficPattern Traffic;

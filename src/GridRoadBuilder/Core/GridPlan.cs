@@ -58,6 +58,7 @@ namespace GridRoadBuilder.Core
 
         public ZoneMix Mix = ZoneMix.Default;
         public LayoutKind Pattern;
+        public float MinJunctionMeters, BranchSpacingMeters, StaggerMeters;
         public bool Pipes;
         public TrafficPattern Traffic;
         public bool Reverse;

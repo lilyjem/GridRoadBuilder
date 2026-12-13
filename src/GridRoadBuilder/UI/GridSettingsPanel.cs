@@ -290,10 +290,14 @@ namespace GridRoadBuilder.UI
                             plan.Columns - 1, plan.Rows - 1, plan.LengthMeters, plan.WidthMeters, plan.RotationDegrees,
                             validation.RequiredNodes, validation.RequiredSegments);
                         if (plan.Pattern != LayoutKind.Cross)
+                        {
                             _metricsLabel.text = string.Format("{0} · {1:F0}×{2:F0}m · {3:F1}°\n需 {4} 节点 · {5} 路段（含临时替换）",
                                 _pattern.items[(int)plan.Pattern], plan.LengthMeters, plan.WidthMeters, plan.RotationDegrees,
                                 validation.RequiredNodes, validation.RequiredSegments);
-                        if (Math.Abs(plan.RemainderX) > .01f || Math.Abs(plan.RemainderZ) > .01f)
+                            _metricsLabel.text += string.Format("\n路口 ≥ {0:0}m · 同侧 {1:0}m",plan.MinJunctionMeters,plan.BranchSpacingMeters);
+                            if (plan.StaggerMeters > 0) _metricsLabel.text += string.Format(" · 错位 {0:0.#}m",plan.StaggerMeters);
+                        }
+                        else if (Math.Abs(plan.RemainderX) > .01f || Math.Abs(plan.RemainderZ) > .01f)
                             _metricsLabel.text += string.Format("\n最佳跨度余量  横 {0:+0.##;-0.##;0}m  纵 {1:+0.##;-0.##;0}m",
                                 plan.RemainderX, plan.RemainderZ);
                         _metricsLabel.tooltip = string.Format("街区按相邻道路之间的间隔计数。计划纵向路 {0} 条，横向路 {1} 条，1 格为 8 米。",

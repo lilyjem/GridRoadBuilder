@@ -40,20 +40,30 @@ namespace GridRoadBuilder.Game
             return new RoadAttachment { NodeId = SnappedNodeIds[i], SegmentId = SplitTargetSegmentIds[i] };
         }
 
-        internal void FinalizeSelection(GridPlan plan)
+        internal int FinalizeSelection(GridPlan plan, int[] degree)
         {
             var nm = Singleton<NetManager>.instance;
             foreach (ushort id in ReusedRoads.Keys) _segments[id] = nm.m_segments.m_buffer[id].m_buildIndex;
             NeedNode = new bool[plan.Nodes.Count];
             for (int i = 0; i < plan.Segments.Count; i++)
             {
-                if (SegmentReuseExisting[i] || SegmentFlags[i] != SegmentCollisionFlags.None) continue;
-                BuildSegments.Add(i);
+                if (SegmentFlags[i] != SegmentCollisionFlags.None) continue;
                 var seg = plan.Segments[i];
+                if (degree != null)
+                {
+                    degree[seg.StartNodeIndex]++;
+                    degree[seg.EndNodeIndex]++;
+                }
+                if (SegmentReuseExisting[i]) continue;
+                BuildSegments.Add(i);
                 NeedNode[seg.StartNodeIndex] = NeedNode[seg.EndNodeIndex] = true;
             }
 
             AutoConnectors.RemoveAll(link => !NeedNode[link.GridNodeIndex]);
+            // 短接线仅在两端都会变成路口时剔除，保留接入断头路的机会。
+            int skipped = degree == null ? 0 : AutoConnectors.RemoveAll(link =>
+                link.LengthMeters < plan.MinJunctionMeters-.01f && degree[link.GridNodeIndex] >= 2 &&
+                nm.m_nodes.m_buffer[link.ExistingNodeId].CountSegments() >= 2);
             foreach (var link in AutoConnectors)
                 _nodes[link.ExistingNodeId] = nm.m_nodes.m_buffer[link.ExistingNodeId].m_buildIndex;
 
@@ -75,6 +85,7 @@ namespace GridRoadBuilder.Game
                     _segments[target] = nm.m_segments.m_buffer[target].m_buildIndex;
                 }
             }
+            return skipped;
         }
 
         internal bool HasCapacity(NetManager nm)
@@ -237,6 +248,7 @@ namespace GridRoadBuilder.Game
         private readonly Dictionary<ushort, RoadCurve> _curves = new Dictionary<ushort, RoadCurve>();
         private readonly HashSet<ushort> _seenRoadNodes = new HashSet<ushort>();
         private readonly List<RoadCoverage> _coverage = new List<RoadCoverage>();
+        private readonly SpatialCandidates<int> _layoutJunctions = new SpatialCandidates<int>();
         private readonly ObstacleSpatialIndex _spatialIndex = new ObstacleSpatialIndex();
         private readonly SpatialCandidates<ExistingRoadNode> _existingRoadNodes = new SpatialCandidates<ExistingRoadNode>();
         private readonly SpatialCandidates<ExistingRoadSegment> _existingRoadSegments = new SpatialCandidates<ExistingRoadSegment>();
@@ -844,7 +856,8 @@ namespace GridRoadBuilder.Game
                 }
             }
 
-            result.FinalizeSelection(plan);
+            var degree = plan.Pattern == LayoutKind.Cross ? null : new int[nodeCount];
+            int closeLinks = result.FinalizeSelection(plan,degree);
             for (int i = 0; i < nodeCount; i++)
                 if (result.NeedNode[i] && result.SnappedNodeIds[i] == 0 && result.SplitTargetSegmentIds[i] == 0)
                     result.RequiredNodes++;
@@ -959,18 +972,19 @@ namespace GridRoadBuilder.Game
             }
             if (plan.Pattern != LayoutKind.Cross)
             {
-                var degree = new int[nodeCount];
+                if (closeLinks > 0) result.SummaryText = "接路过近，略过 " + closeLinks + " 条连接线 · " + result.SummaryText;
                 for (int i = 0; i < segCount; i++)
                 {
                     if (result.SegmentFlags[i] != SegmentCollisionFlags.None) continue;
                     var edge = plan.Segments[i];
-                    degree[edge.StartNodeIndex]++;
-                    degree[edge.EndNodeIndex]++;
                     if (result.Directions[i] != 0 && !result.SegmentReuseExisting[i] &&
                         (!edge.IsPerimeter || plan.Traffic != TrafficPattern.Loop))
                         result.BoundaryError = "此布局内部需双向道路，外围单行道请选择外围循环";
                 }
                 foreach (var connection in result.AutoConnectors) degree[connection.GridNodeIndex]++;
+                if (result.BoundaryError == null && plan.MinJunctionMeters > 0 &&
+                    result.SnappedNodeCount + result.SplitJunctionCount + result.AutoConnectors.Count > 0)
+                    CheckJunctionSpacing(plan, result, degree);
                 result.UnexpectedEnds = new bool[nodeCount];
                 int intended = 0, broken = 0;
                 for (int i = 0; i < nodeCount; i++)
@@ -993,6 +1007,42 @@ namespace GridRoadBuilder.Game
                 result.SnappedNodeIds, result.SplitTargetSegmentIds, result.SnappedPositions, result.AutoConnectors);
             if (result.CostError != null) result.SummaryText = result.CostError;
             return result;
+        }
+
+        private void CheckJunctionSpacing(GridPlan plan, GridValidationResult result, int[] degree)
+        {
+            // 已有路段的连接数由游戏提供，不能把复用部分再算一次。直路上的分段节点不算路口。
+            var connected = (int[])degree.Clone();
+            for (int i = 0; i < plan.Segments.Count; i++)
+            {
+                if (!result.SegmentReuseExisting[i]) continue;
+                var edge = plan.Segments[i];
+                connected[edge.StartNodeIndex]--;
+                connected[edge.EndNodeIndex]--;
+            }
+            var nodes = Singleton<NetManager>.instance.m_nodes.m_buffer;
+            float limit = plan.MinJunctionMeters - .01f;
+            _layoutJunctions.Clear();
+            for (int i = 0; i < connected.Length; i++)
+            {
+                ushort existing = result.SnappedNodeIds[i];
+                ushort split = result.SplitTargetSegmentIds[i];
+                if (existing != 0) connected[i] += nodes[existing].CountSegments();
+                else if (split != 0) connected[i] += 2;
+                if (Math.Max(degree[i],connected[i]) < 3) continue;
+                var p = result.SnappedPositions[i];
+                foreach (int other in _layoutJunctions.Query(p,p,limit))
+                {
+                    if (!result.NeedNode[i] && !result.NeedNode[other]) continue;
+                    var q = result.SnappedPositions[other];
+                    if (split != 0 && split == result.SplitTargetSegmentIds[other] && p.Equals(q)) continue;
+                    if (Vec2.DistanceSq(p,q) >= limit*limit) continue;
+                    result.BoundaryError = string.Format("接路后路口间距 {0:0.#} 米，低于 {1:0} 米。请调整选区或关闭自动连路",
+                        Vec2.Distance(p,q),plan.MinJunctionMeters);
+                    return;
+                }
+                _layoutJunctions.Add(i,p,p,0);
+            }
         }
 
         private static void MergeNearbySplits(GridValidationResult result)
