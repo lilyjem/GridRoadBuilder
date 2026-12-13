@@ -98,6 +98,26 @@ namespace GridRoadBuilder.Game
         public int SplitJunctionCount;
         public int ReusedSegmentCount;
         public int EstimatedCost;
+        private long _maintenance;
+        private bool _maintenanceUnavailable;
+
+        // 与一代 LocaleFormatter.FormatUpkeep 使用相同的每周换算系数，最后统一舍入。
+        public decimal? WeeklyMaintenance => _maintenanceUnavailable ? (decimal?)null : _maintenance * .0016m;
+        public string MaintenanceText => WeeklyMaintenance.HasValue
+            ? string.Format("预计新增维护 ₡{0:N2}/周", WeeklyMaintenance.Value)
+            : "维护费未知（道路未提供有效费率）";
+
+        internal void AddMaintenance(NetInfo road, Vector3 start, Vector3 end)
+        {
+            if (_maintenanceUnavailable) return;
+            try
+            {
+                int cost = road != null && road.m_netAI != null ? road.m_netAI.GetMaintenanceCost(start, end) : -1;
+                if (cost < 0) _maintenanceUnavailable = true;
+                else _maintenance += cost;
+            }
+            catch (Exception) { _maintenanceUnavailable = true; }
+        }
         public int RequiredNodes, RequiredSegments;
         public bool CapacityExceeded;
         public bool CanAfford = true;
@@ -696,10 +716,10 @@ namespace GridRoadBuilder.Game
                     if (elevMode == SegmentElevationMode.Bridge) result.BridgeSegmentCount++;
                     else if (elevMode == SegmentElevationMode.Elevated) result.ElevatedSegmentCount++;
 
-                    totalCost += EstimateSegmentCost(
-                        effectiveRoad,
-                        new Vector3(p0.X, h0, p0.Z),
-                        new Vector3(p1.X, h1, p1.Z),
+                    var from = new Vector3(p0.X, h0, p0.Z);
+                    var to = new Vector3(p1.X, h1, p1.Z);
+                    result.AddMaintenance(effectiveRoad, from, to);
+                    totalCost += EstimateSegmentCost(effectiveRoad, from, to,
                         h0 - rawHeights[seg.StartNodeIndex],
                         h1 - rawHeights[seg.EndNodeIndex]);
                 }
@@ -721,12 +741,10 @@ namespace GridRoadBuilder.Game
                 Vec2 pA = result.SnappedPositions[link.GridNodeIndex];
                 float hA = result.NodeHeights[link.GridNodeIndex];
                 float rawA = rawHeights[link.GridNodeIndex];
-                totalCost += EstimateSegmentCost(
-                    connRoad,
-                    new Vector3(pA.X, hA, pA.Z),
-                    new Vector3(link.ExistingPosition.X, link.ExistingHeight, link.ExistingPosition.Z),
-                    hA - rawA,
-                    0f);
+                var from = new Vector3(pA.X, hA, pA.Z);
+                var to = new Vector3(link.ExistingPosition.X, link.ExistingHeight, link.ExistingPosition.Z);
+                result.AddMaintenance(connRoad, from, to);
+                totalCost += EstimateSegmentCost(connRoad, from, to, hA - rawA, 0f);
             }
 
             result.EstimatedCost = totalCost > int.MaxValue ? int.MaxValue : (int)Math.Max(0L, totalCost);

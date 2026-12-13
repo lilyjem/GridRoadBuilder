@@ -225,7 +225,6 @@ namespace GridRoadBuilder.UI
                         if (Math.Abs(plan.RemainderX) > .01f || Math.Abs(plan.RemainderZ) > .01f)
                             _metricsLabel.text += string.Format("\n最佳跨度余量  横 {0:+0.##;-0.##;0}m  纵 {1:+0.##;-0.##;0}m",
                                 plan.RemainderX, plan.RemainderZ);
-                        int displayCost = validation.EstimatedCost / 100;
                         _metricsLabel.tooltip = string.Format("街区按相邻道路之间的间隔计数。计划纵向路 {0} 条，横向路 {1} 条，1 格为 8 米。",
                             plan.Columns - (ModSettings.IncludePerimeter.value ? 0 : 2), plan.Rows - (ModSettings.IncludePerimeter.value ? 0 : 2));
                         if (validation.HasConflicts)
@@ -240,17 +239,14 @@ namespace GridRoadBuilder.UI
                             _costLabel.text = "已阻止整批建造 · 不扣费";
                             _costLabel.textColor = new Color32(255, 100, 100, 255);
                         }
-                        else if (validation.CanAfford)
-                        {
-                            _costLabel.text = validation.HasConflicts
-                                ? string.Format("跳过 {0} 段 · 预估费用 ₡{1:N0}", validation.ConflictCount, displayCost)
-                                : string.Format("预估费用: ₡{0:N0}", displayCost);
-                            _costLabel.textColor = new Color32(255, 220, 110, 255);
-                        }
                         else
                         {
-                            _costLabel.text = string.Format("资金不足! 需 ₡{0:N0}", displayCost);
-                            _costLabel.textColor = new Color32(255, 100, 100, 255);
+                            _costLabel.text = string.Format("{0}建造 ₡{1:N2} · 新增 {2} 复用 {3} 跳过 {4}\n{5}",
+                                validation.CanAfford ? "" : "资金不足 ", validation.EstimatedCost / 100m,
+                                validation.BuildSegments.Count + validation.AutoConnectors.Count,
+                                validation.ReusedSegmentCount, validation.ConflictCount, validation.MaintenanceText);
+                            _costLabel.textColor = validation.CanAfford
+                                ? new Color32(255, 220, 110, 255) : new Color32(255, 100, 100, 255);
                         }
                     }
                     else
@@ -514,11 +510,12 @@ namespace GridRoadBuilder.UI
 
             y += 50f;
             _costLabel = CreateLabel("预估费用: --", 14f, y, width - 28f);
-            _costLabel.textScale = 0.84f;
+            _costLabel.textScale = 0.78f;
             _costLabel.textColor = new Color32(255, 220, 110, 255);
-            _costLabel.height = 24f;
+            _costLabel.height = 40f;
+            _costLabel.tooltip = "新增路段含连接线。每周维护费按新路的路型和位置估算，实际以城市账单为准。";
 
-            y += 26f;
+            y += 42f;
             _validationLabel = CreateLabel("就绪 / Ready", 14f, y, width - 28f);
             _validationLabel.textScale = 0.8f;
             _validationLabel.wordWrap = true;
