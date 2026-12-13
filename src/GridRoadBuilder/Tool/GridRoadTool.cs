@@ -189,15 +189,13 @@ namespace GridRoadBuilder.Tool
                 return;
             }
 
-            NetInfo perim = _catalog.PerimeterRoad;
             NetInfo inter = _catalog.InteriorRoad;
-            float pHalf = perim != null ? perim.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
             float iHalf = inter != null ? inter.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters;
 
             int optX, optZ;
-            GridAutomation.ComputeOptimalSpacingCells(pHalf, iHalf, out optX, out optZ);
-            ModSettings.SpacingXCells.value = optX;
-            ModSettings.SpacingZCells.value = optZ;
+            GridAutomation.ComputeOptimalSpacingCells(iHalf, iHalf, out optX, out optZ);
+            ModSettings.SpacingXCells.value = ModSettings.SwapAxes.value ? optZ : optX;
+            ModSettings.SpacingZCells.value = ModSettings.SwapAxes.value ? optX : optZ;
         }
 
         public void NotifySettingsChanged()
@@ -639,6 +637,9 @@ namespace GridRoadBuilder.Tool
             {
                 Fit = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
                     ? GridFit.Whole : (GridFit)Mathf.Clamp(ModSettings.Fit.value, 0, 2),
+                AutoSpacing = ModSettings.AutoOptimalSpacing.value,
+                SwapAxes = ModSettings.SwapAxes.value,
+                PerimeterHalfWidth = _catalog.PerimeterRoad != null ? _catalog.PerimeterRoad.m_halfWidth : GridSpec.DefaultRoadHalfWidthMeters,
                 BlocksX = ModSettings.BlocksX.value,
                 BlocksZ = ModSettings.BlocksZ.value,
                 OriginA = _stateMachine.PointA,

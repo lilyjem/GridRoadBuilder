@@ -44,6 +44,7 @@ namespace GridRoadBuilder.Core
         public float LengthMeters;
         public float WidthMeters;
         public float WidthSign;
+        public float RemainderX, RemainderZ;
 
         /// <summary>
         /// Number of column road lines (X/U axis divisions).

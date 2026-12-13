@@ -155,6 +155,11 @@ namespace GridRoadBuilder.UI
             _spacingXValueLabel.text = sx + " 格 (" + (sx * 8) + "m)";
             _spacingZValueLabel.text = sz + " 格 (" + (sz * 8) + "m)";
 
+            if (ModSettings.AutoOptimalSpacing.value)
+            {
+                _spacingXValueLabel.text = ModSettings.SwapAxes.value ? "净宽 16 格" : "净宽 8 格";
+                _spacingZValueLabel.text = ModSettings.SwapAxes.value ? "净宽 8 格" : "净宽 16 格";
+            }
             _autoSpacingButton.text = ModSettings.AutoOptimalSpacing.value ? "最佳间距: 开" : "最佳间距: 关";
             _perimeterButton.text = ModSettings.IncludePerimeter.value ? "外围道路: 开" : "外围道路: 关";
             _autoConnectButton.text = ModSettings.AutoConnectRoads.value ? "自动连路: 开" : "自动连路: 关";
@@ -206,6 +211,9 @@ namespace GridRoadBuilder.UI
                             plan.WidthMeters,
                             plan.RotationDegrees,
                             plan.Segments.Count);
+                        if (Math.Abs(plan.RemainderX) > .01f || Math.Abs(plan.RemainderZ) > .01f)
+                            _metricsLabel.text += string.Format("\n相对最佳布局余量  横 {0:+0.##;-0.##;0}m  纵 {1:+0.##;-0.##;0}m",
+                                plan.RemainderX, plan.RemainderZ);
                     }
                     else
                     {
@@ -284,6 +292,16 @@ namespace GridRoadBuilder.UI
             title.textScale = 0.92f;
             title.textColor = new Color32(255, 214, 92, 255);
             title.relativePosition = new Vector3(14f, 11f);
+
+            var swap = CreateSmallButton("交换横纵", width - 122f, 7f, 84f, 24f);
+            swap.eventClick += (c, p) =>
+            {
+                int oldX = ModSettings.SpacingXCells.value;
+                ModSettings.SpacingXCells.value = ModSettings.SpacingZCells.value;
+                ModSettings.SpacingZCells.value = oldX;
+                if (ModSettings.AutoOptimalSpacing.value) ModSettings.SwapAxes.value = !ModSettings.SwapAxes.value;
+                _tool?.SyncPanelFromSettings();
+            };
 
             UIButton closeBtn = AddUIComponent<UIButton>();
             closeBtn.size = new Vector2(24f, 24f);

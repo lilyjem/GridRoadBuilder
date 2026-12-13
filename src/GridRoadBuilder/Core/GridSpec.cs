@@ -22,6 +22,9 @@ namespace GridRoadBuilder.Core
         public Vec2 LengthPointB;
         public Vec2 WidthPointC;
         public GridFit Fit;
+        public bool AutoSpacing;
+        public bool SwapAxes;
+        public float PerimeterHalfWidth = DefaultRoadHalfWidthMeters;
         public int BlocksX, BlocksZ;
         public int SpacingXCells = DefaultSpacingXCells;
         public int SpacingZCells = DefaultSpacingZCells;

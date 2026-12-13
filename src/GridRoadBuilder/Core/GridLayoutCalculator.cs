@@ -85,6 +85,8 @@ namespace GridRoadBuilder.Core
                 LengthMeters = length,
                 WidthMeters = width,
                 WidthSign = widthSign,
+                RemainderX = Remainder(spec, true, uOffsets),
+                RemainderZ = Remainder(spec, false, vOffsets),
                 Columns = colCount,
                 Rows = rowCount,
                 RotationDegrees = (float)rotDeg,
@@ -146,28 +148,51 @@ namespace GridRoadBuilder.Core
             return plan;
         }
 
+        private static float Step(GridSpec spec, bool horizontal)
+        {
+            if (!spec.AutoSpacing)
+                return GridSpec.ClampSpacing(horizontal ? spec.SpacingXCells : spec.SpacingZCells) * GridSpec.CellSizeMeters;
+            float clearCells = horizontal != spec.SwapAxes ? 8f : 16f;
+            return clearCells * GridSpec.CellSizeMeters + 2 * spec.RoadHalfWidthMeters;
+        }
+
+        private static float EdgeDelta(GridSpec spec)
+        {
+            return spec.AutoSpacing && spec.IncludePerimeter ? spec.PerimeterHalfWidth - spec.RoadHalfWidthMeters : 0;
+        }
+
+        private static float Remainder(GridSpec spec, bool horizontal, List<float> offsets)
+        {
+            if (!spec.AutoSpacing) return 0;
+            int n = offsets.Count - 1;
+            return offsets[n] - (n * Step(spec, horizontal) + 2 * EdgeDelta(spec));
+        }
+
         public static List<float> AxisOffsets(GridSpec spec, bool horizontal, float totalSpan)
         {
-            float spacing = GridSpec.ClampSpacing(horizontal ? spec.SpacingXCells : spec.SpacingZCells) * GridSpec.CellSizeMeters;
+            float spacing = Step(spec, horizontal);
+            float delta = EdgeDelta(spec);
             if (spec.Fit != GridFit.Free)
             {
                 int count = horizontal ? spec.BlocksX : spec.BlocksZ;
                 if (count <= 0 || spec.Fit == GridFit.Whole)
-                    count = Math.Max(1, (int)Math.Floor(totalSpan / spacing + .500001f));
-                if (spec.Fit == GridFit.Whole) totalSpan = spacing * count;
+                    count = Math.Max(1, (int)Math.Floor((totalSpan - 2 * delta) / spacing + .500001f));
+                if (spec.Fit == GridFit.Whole) totalSpan = spacing * count + 2 * delta;
                 if (totalSpan + .001f < count * GridSpec.MinDragLengthMeters) return new List<float>();
                 var divisions = new List<float>(count + 1);
-                for (int i = 0; i < count; i++) divisions.Add(totalSpan * i / count);
+                divisions.Add(0);
+                for (int i = 1; i < count; i++)
+                    divisions.Add(spec.Fit == GridFit.Whole ? i * spacing + delta : totalSpan * i / count);
                 divisions.Add(totalSpan);
                 return divisions;
             }
             List<float> offsets = new List<float>();
             offsets.Add(0f);
 
-            float minSliver = Math.Max(GridSpec.MinDragLengthMeters, spacing * 0.45f);
+            float minSliver = Math.Max(GridSpec.MinDragLengthMeters, (spacing + delta) * 0.45f);
             for (int k = 1; ; k++)
             {
-                float pos = k * spacing;
+                float pos = k * spacing + delta;
                 if (pos > totalSpan - minSliver)
                 {
                     break;
