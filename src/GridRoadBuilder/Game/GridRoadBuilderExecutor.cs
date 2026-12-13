@@ -71,7 +71,7 @@ namespace GridRoadBuilder.Game
                         var checker = new GridCollisionChecker();
                         checker.RefreshSnapshot();
                         var current = checker.Validate(validation.SourcePlan, perimeterRoad, interiorRoad,
-                            validation.TerrainAdaptation, validation.AutoConnectRoads);
+                            validation.TerrainAdaptation, validation.AutoConnectRoads, validation.NodeRadius, validation.ConnectorLength);
                         if (!validation.SameSelection(current)) throw new InvalidOperationException("现场已变化，请重新预览");
                         if (!skipConflictingSegments && current.HasConflicts) throw new InvalidOperationException(current.SummaryText);
                         if (current.BuildSegments.Count == 0 && (zoneMode == GridZoneMode.None || current.ReusedRoads.Count == 0))

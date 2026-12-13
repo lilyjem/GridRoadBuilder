@@ -22,6 +22,7 @@ namespace GridRoadBuilder.Game
         internal Vector3[] SplitDirections;
         public readonly List<ConnectorLink> AutoConnectors = new List<ConnectorLink>();
         internal GridPlan SourcePlan, EffectivePlan;
+        public float NodeRadius, ConnectorLength;
         public bool TerrainAdaptation;
         public bool AutoConnectRoads;
         public bool[] NeedNode;
@@ -327,14 +328,22 @@ namespace GridRoadBuilder.Game
         /// </summary>
         public bool TrySnapCursorToExistingRoad(Vec2 rawXZ, out Vec2 snappedXZ)
         {
-            var nodes = _existingRoadNodes.Query(rawXZ, rawXZ, GridAutomation.DefaultSnapNodeRadiusMeters);
+            return TrySnapCursorToExistingRoad(rawXZ, out snappedXZ, out _, GridAutomation.DefaultSnapNodeRadiusMeters);
+        }
+
+        public bool TrySnapCursorToExistingRoad(Vec2 rawXZ, out Vec2 snappedXZ, out string target, float radius)
+        {
+            target = null;
+            float ground = Sample(Singleton<TerrainManager>.instance,rawXZ).Ground;
+            var nodes = _existingRoadNodes.Query(rawXZ, rawXZ, radius);
             int nodeIdx = GridAutomation.FindNearestExistingNode(
                 rawXZ,
                 nodes,
                 0f,
-                GridAutomation.DefaultSnapNodeRadiusMeters);
+                radius, ground);
             if (nodeIdx >= 0)
             {
+                target = "道路节点";
                 snappedXZ = nodes[nodeIdx].Position;
                 return true;
             }
@@ -349,11 +358,12 @@ namespace GridRoadBuilder.Game
                 4f,
                 out proj,
                 out projH,
-                out t);
+                out t, ground);
             if (segIdx >= 0)
             {
                 var piece = pieces[segIdx];
                 var curve = _curves[piece.SegmentId];
+                target = "道路中心线";
                 snappedXZ = RoadCurve.XZ(curve.Position(curve.Project(rawXZ, piece.StartT, piece.EndT)));
                 return true;
             }
@@ -367,9 +377,9 @@ namespace GridRoadBuilder.Game
             NetInfo perimeterRoad,
             NetInfo interiorRoad,
             bool terrainAdaptation,
-            bool autoConnectRoads)
+            bool autoConnectRoads, float nodeRadius = 14, float connectorLength = 36)
         {
-            GridValidationResult result = new GridValidationResult { TerrainAdaptation = terrainAdaptation, AutoConnectRoads = autoConnectRoads };
+            GridValidationResult result = new GridValidationResult { TerrainAdaptation = terrainAdaptation, AutoConnectRoads = autoConnectRoads, NodeRadius = nodeRadius, ConnectorLength = connectorLength };
             if (plan == null || !plan.IsValid)
             {
                 result.SegmentFlags = new SegmentCollisionFlags[0];
@@ -471,12 +481,12 @@ namespace GridRoadBuilder.Game
                 for (int i = 0; i < nodeCount; i++)
                 {
                     Vec2 pos = plan.Nodes[i].Position;
-                    var nodes = _existingRoadNodes.Query(pos,pos,GridAutomation.DefaultSnapNodeRadiusMeters);
+                    var nodes = _existingRoadNodes.Query(pos,pos,nodeRadius);
                     int matchIdx = GridAutomation.FindNearestExistingNode(
                         pos,
                         nodes,
                         0f,
-                        GridAutomation.DefaultSnapNodeRadiusMeters);
+                        nodeRadius, result.NodeHeights[i]);
                     if (matchIdx >= 0)
                     {
                         ExistingRoadNode existing = nodes[matchIdx];
@@ -500,7 +510,7 @@ namespace GridRoadBuilder.Game
                         3.5f,
                         out proj,
                         out projH,
-                        out t);
+                        out t, result.NodeHeights[i]);
                     if (segIdx >= 0)
                     {
                         var piece = pieces[segIdx];
@@ -554,12 +564,11 @@ namespace GridRoadBuilder.Game
                         continue;
                     }
 
-                    var nodes = _existingRoadNodes.Query(node.Position,node.Position,GridAutomation.DefaultMaxConnectorLengthMeters);
+                    var nodes = _existingRoadNodes.Query(node.Position,node.Position,connectorLength);
                     int matchIdx = GridAutomation.FindNearestExistingNode(
                         node.Position,
                         nodes,
-                        GridAutomation.DefaultSnapNodeRadiusMeters,
-                        GridAutomation.DefaultMaxConnectorLengthMeters);
+                        nodeRadius, connectorLength, result.NodeHeights[i]);
                     if (matchIdx < 0)
                     {
                         continue;

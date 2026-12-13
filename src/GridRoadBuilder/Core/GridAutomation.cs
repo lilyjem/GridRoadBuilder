@@ -227,7 +227,7 @@ namespace GridRoadBuilder.Core
             Vec2 position,
             IList<ExistingRoadNode> existingNodes,
             float minDistance,
-            float maxDistance)
+            float maxDistance, float height = float.NaN)
         {
             if (existingNodes == null || existingNodes.Count == 0 || maxDistance <= 0f)
             {
@@ -240,6 +240,7 @@ namespace GridRoadBuilder.Core
 
             for (int i = 0; i < existingNodes.Count; i++)
             {
+                if (Math.Abs(existingNodes[i].Height - height) > 4f) continue;
                 float dSq = Vec2.DistanceSq(position, existingNodes[i].Position);
                 if (dSq >= minSq && dSq <= bestSq)
                 {
@@ -261,7 +262,7 @@ namespace GridRoadBuilder.Core
             float extraMarginMeters,
             out Vec2 projectedPoint,
             out float projectedHeight,
-            out float normalizedT)
+            out float normalizedT, float height = float.NaN)
         {
             projectedPoint = target;
             projectedHeight = 0f;
@@ -289,6 +290,8 @@ namespace GridRoadBuilder.Core
                 if (t < 0f) t = 0f;
                 else if (t > 1f) t = 1f;
 
+                float candidateHeight = seg.StartHeight + (seg.EndHeight - seg.StartHeight) * t;
+                if (Math.Abs(candidateHeight - height) > 4f) continue;
                 Vec2 proj = seg.StartPos + ab * t;
                 float distSq = Vec2.DistanceSq(target, proj);
                 float limit = seg.HalfWidth + extraMarginMeters;
@@ -297,7 +300,7 @@ namespace GridRoadBuilder.Core
                     bestDistSq = distSq;
                     bestIdx = i;
                     projectedPoint = proj;
-                    projectedHeight = seg.StartHeight + (seg.EndHeight - seg.StartHeight) * t;
+                    projectedHeight = candidateHeight;
                     normalizedT = t;
                 }
             }

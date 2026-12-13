@@ -295,23 +295,13 @@ namespace GridRoadBuilder.Tool
                 ShowToolInfo(reason != null, reason, point);
                 return;
             }
-            _cursorSnappedToRoad = false;
-            if (ModSettings.AutoConnectRoads.value &&
-                (_stateMachine.Stage == GridDrawStage.Idle || _stateMachine.Stage == GridDrawStage.SelectingLength))
-            {
-                Vec2 snappedXZ;
-                if (_collisionChecker.TrySnapCursorToExistingRoad(hitXZ, out snappedXZ))
-                {
-                    hitXZ = snappedXZ;
-                    _cursorSnappedToRoad = true;
-                }
-            }
-
-            float angleSnap = _cursorSnappedToRoad ? 0f : GetAngleSnapDegrees();
+            bool stale = RefreshChangedWorld();
+            float angleSnap = ResolveCursor(ref hitXZ, out string target);
+            _cursorSnappedToRoad = target != null;
             if (!_isBuilding && _stateMachine.Stage == GridDrawStage.SelectingWidth &&
                 !_stateMachine.HoverPoint.Equals(hitXZ)) _feedbackMessage = null;
             _stateMachine.UpdateHover(hitXZ, angleSnap);
-            bool stale = RefreshChangedWorld();
+            if (target != null) ShowAt(hitXZ, target);
 
             if (_stateMachine.Stage == GridDrawStage.SelectingWidth)
             {
@@ -328,7 +318,7 @@ namespace GridRoadBuilder.Tool
                 Vec2 delta = _stateMachine.HoverPoint - _stateMachine.PointA;
                 var ticks = GridLayoutCalculator.AxisOffsets(CurrentSpec(), true, delta.Length);
                 if (delta.Length >= GridSpec.MinDragLengthMeters && ticks.Count > 1)
-                    ShowAt(hitXZ, string.Format("{0:0.#} 米 · {1:0.#}° · {2} 列街区",
+                    ShowAt(hitXZ, (target == null ? "" : target + " · ") + string.Format("{0:0.#} 米 · {1:0.#}° · {2} 列街区",
                         ticks[ticks.Count - 1], (Math.Atan2(delta.Z,delta.X)*180/Math.PI+360)%360, ticks.Count-1));
             }
 
@@ -404,19 +394,7 @@ namespace GridRoadBuilder.Tool
                     return;
                 }
 
-                bool snapped = false;
-                if (ModSettings.AutoConnectRoads.value &&
-                    (_stateMachine.Stage == GridDrawStage.Idle || _stateMachine.Stage == GridDrawStage.SelectingLength))
-                {
-                    Vec2 snappedXZ;
-                    if (_collisionChecker.TrySnapCursorToExistingRoad(hitXZ, out snappedXZ))
-                    {
-                        hitXZ = snappedXZ;
-                        snapped = true;
-                    }
-                }
-
-                float angleSnap = snapped ? 0f : GetAngleSnapDegrees();
+                float angleSnap = ResolveCursor(ref hitXZ, out _);
                 PrimaryClickOutcome outcome = _stateMachine.HandlePrimaryClick(hitXZ, angleSnap, FixedWidth);
 
                 if (outcome == PrimaryClickOutcome.LockedA || outcome == PrimaryClickOutcome.LockedB)
@@ -716,7 +694,7 @@ namespace GridRoadBuilder.Tool
             var interRoad = _catalog.InteriorRoad ?? _catalog.PerimeterRoad;
             return new GridSpec
             {
-                Fit = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
+                Fit = BypassSnap ? GridFit.Free : Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
                     ? GridFit.Whole : (GridFit)Mathf.Clamp(ModSettings.Fit.value, 0, 2),
                 FixedLength = FixedLength, FixedWidth = FixedWidth, QuarterTurns = _turns,
                 AutoSpacing = ModSettings.AutoOptimalSpacing.value,
@@ -769,7 +747,9 @@ namespace GridRoadBuilder.Tool
             NetInfo interRoad = _catalog.InteriorRoad ?? perimRoad;
             GridSpec spec = CurrentSpec();
             float width = GridLayoutCalculator.PreviewWidth(spec);
-            if (reuse && _currentPlan != null && spec.Fit == _previewFit && width == _previewWidth) return;
+            bool connect = ModSettings.AutoConnectRoads.value && !BypassSnap;
+            if (reuse && _currentPlan != null && spec.Fit == _previewFit && width == _previewWidth &&
+                (_currentValidation == null || _currentValidation.AutoConnectRoads == connect)) return;
             _previewWidth = width;
             _previewFit = spec.Fit;
             _currentPlan = GridLayoutCalculator.Calculate(spec);
@@ -779,7 +759,7 @@ namespace GridRoadBuilder.Tool
                     perimRoad,
                     interRoad,
                     ModSettings.TerrainAdaptation.value,
-                    ModSettings.AutoConnectRoads.value)
+                    connect, ModSettings.SnapRadius.value, ModSettings.ConnectorLength.value)
                 : null;
             if (_currentValidation != null) _currentPlan = _currentValidation.EffectivePlan;
         }
@@ -850,9 +830,19 @@ namespace GridRoadBuilder.Tool
             return true;
         }
 
-        private static float GetAngleSnapDegrees()
+        private static bool BypassSnap => Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+
+        private float ResolveCursor(ref Vec2 point, out string target)
         {
-            return (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) ? 15f : 0f;
+            target = null;
+            if (BypassSnap) return 0f;
+            if (ModSettings.AutoConnectRoads.value && _stateMachine.Stage != GridDrawStage.SelectingWidth &&
+                _collisionChecker.TrySnapCursorToExistingRoad(point, out Vec2 snapped, out target, ModSettings.SnapRadius.value))
+            {
+                point = snapped;
+                return 0f;
+            }
+            return Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift) ? ModSettings.SnapDegrees.value : 0f;
         }
 
         private Vec2 GetNodeXZ(int nodeIndex)

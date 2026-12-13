@@ -189,7 +189,7 @@ namespace GridRoadBuilder.UI
             {
                 case GridDrawStage.Idle:
                     _stageLabel.text = "步骤 1/3: 左键点击起点 A (靠近已有路自动吸附)";
-                    _metricsLabel.text = "Shift 锁角 · Ctrl 整格 · Ctrl+Z 撤销";
+                    _metricsLabel.text = "Shift 锁角 · Ctrl 整格 · Alt 关闭吸附 · Ctrl+Z 撤销";
                     _costLabel.text = "预估费用: --";
                     _costLabel.textColor = new Color32(200, 210, 220, 255);
                     break;

@@ -2,6 +2,7 @@ using System;
 using GridRoadBuilder.Core;
 using GridRoadBuilder.Tool;
 using ICities;
+using ColossalFramework.UI;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -56,9 +57,31 @@ namespace GridRoadBuilder
             }
         }
 
+        private static void SetSlider(ColossalFramework.SavedInt setting, float value)
+        {
+            setting.value = Mathf.RoundToInt(value);
+            GridRoadTool.Instance?.NotifySettingsChanged();
+        }
+
         public void OnSettingsUI(UIHelperBase helper)
         {
             UIHelperBase group = helper.AddGroup("Grid Road Builder v" + ModVersion);
+
+            var radius = group.AddSlider("节点吸附半径（米）", 1, 40, 1, ModSettings.SnapRadius.value,
+                value => SetSlider(ModSettings.SnapRadius, value)) as UISlider;
+            var length = group.AddSlider("最长自动连接距离（米，0 关闭连接线）", 0, 96, 1, ModSettings.ConnectorLength.value,
+                value => SetSlider(ModSettings.ConnectorLength, value)) as UISlider;
+            var angle = group.AddSlider("Shift 角度步进（度）", 1, 90, 1, ModSettings.SnapDegrees.value,
+                value => SetSlider(ModSettings.SnapDegrees, value)) as UISlider;
+            group.AddButton("恢复吸附默认值", () =>
+            {
+                SetSlider(ModSettings.SnapRadius, 14);
+                SetSlider(ModSettings.ConnectorLength, 36);
+                SetSlider(ModSettings.SnapDegrees, 15);
+                if (radius != null) radius.value = 14;
+                if (length != null) length.value = 36;
+                if (angle != null) angle.value = 15;
+            });
 
             int initialX = GridSpec.ClampSpacing(ModSettings.SpacingXCells.value);
             group.AddSlider(
