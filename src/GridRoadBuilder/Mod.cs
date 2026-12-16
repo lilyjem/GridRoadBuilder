@@ -13,7 +13,7 @@ namespace GridRoadBuilder
     /// </summary>
     public sealed class GridRoadBuilderMod : IUserMod
     {
-        public const string ModVersion = "0.2.0";
+        public const string ModVersion = "0.9.0";
 
         public string Name
         {
@@ -24,7 +24,7 @@ namespace GridRoadBuilder
         {
             get
             {
-                return "3-point rotated road grid builder with auto-connect, auto-zoning, arterial/interior roads, cost calculation, and terrain adaptation (v" +
+                return "3-point rotated road grids, polygon & enclosure fill, 3-tier & one-way roads, staggered/herringbone/cul-de-sac layouts, auto-connect, auto-zoning, water pipes, terrain/bridge adaptation, cost & upkeep preview, and safe undo/redo (v" +
                        ModVersion + ").";
             }
         }

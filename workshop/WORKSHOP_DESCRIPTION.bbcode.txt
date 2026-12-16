@@ -1,0 +1,97 @@
+[h1]Grid Road Builder (v0.9.0)[/h1]
+为《城市：天际线 1》（Cities: Skylines）打造的 CS2 风格交互式网格路网建造工具。支持三点式旋转矩形、多边形裁剪、围合自动填充、三级路网、多样街区布局、已有道路智能拆分接入、地形与高架适配、地下水管、智能分区以及多步安全撤销/重做。
+
+[b]English description below / 下方附英文说明[/b]
+
+[hr][/hr]
+
+[h2]核心功能（中文）[/h2]
+[list]
+[*][b]三点式矩形网格 & 连续扩建[/b]：点击起点 A → 确定方向与长度 B → 展开宽度 C 一键生成；支持自由拉伸、整街区吸附、等距均分三种模式，支持固定尺寸/行列数、横纵交换、绕起点旋转及沿已有网格边界连续扩建。
+[*][b]多边形选区 & 围合填充[/b]：支持绘制任意多边形边界裁剪内部网格，或直接点击由已有道路围合的区域自动填充相连街道与分区。
+[*][b]多样街道布局[/b]：提供标准网格、交错 T 型、鱼骨形与低密度尽头路布局。
+[*][b]三级路网 & 单行道[/b]：主干道 / 次干道 / 支路独立配置与出入口间隔设置；支持矩形四边外围道路独立开关；支持单行道方向预览与交替单行网格；道路选择器支持搜索、跨存档收藏与地图吸管拾取。
+[*][b]智能接入已有道路[/b]：按已有道路实际三次曲线拆分并保留切线、单行方向、路名、行道树、分区方向及端点让行标记；按连续覆盖区间复用已有道路并补建缺口；适配 81 Tiles 等扩展可建造区域。
+[*][b]地形适配 & 地下水管[/b]：开放最大坡度、目标坡度与桥梁净空配置，自动选用地面 / 高架 / 桥梁变体；可选沿路网同步铺设并连接地下水管。
+[*][b]智能分区 & 建造前预览[/b]：按道路宽度动态推荐最佳分区间距；支持单一/混合比例分区、按道路等级分配与预留空地；建造前预览分区颜色、可用格数及完整地块，限制选区边界保护外部已有地块。
+[*][b]锁定预览 & 局部编辑[/b]：在真正落盘前锁定预览，支持逐条切换单段道路与临街分区。
+[*][b]预设模板[/b]：内置常用街区模板，支持自定义布局的保存、载入、另存与删除。
+[*][b]高性能预览与安全事务[/b]：空间索引避免大城市卡顿；大型网格支持容量预检、分批建造、进度显示与中途取消；建造前精确预览建造费用与预计每周新增维护费；失败自动完整回滚，支持多步安全撤销（恢复拆分前原路、保护后续修改并准确退款）与重做。
+[/list]
+
+[h2]操作与快捷键[/h2]
+[list]
+[*][b]Ctrl + Shift + G[/b]：开关工具（可在 Unified UI 中自定义）
+[*][b]左键[/b]：依次确认起点 A / 长度方向 B / 宽度并建造（多边形模式逐点绘制）
+[*][b]右键[/b]：退回上一步 / 取消当前批量建造
+[*][b]按住 Shift[/b]：角度吸附（默认 15°，可在模组设置中调整为 1°–90°）
+[*][b]按住 Alt[/b]：临时关闭节点与网格吸附
+[*][b]按住 Ctrl[/b]：临时吸附整街区尺寸
+[*][b]按住 Space（空格）[/b]：查看光标附近碰撞/冲突原因（防止误点击）
+[*][b]Enter[/b]：确认多边形绘制、围合填充或锁定预览的局部编辑
+[*][b]Ctrl + Z / Ctrl + Y（macOS 为 Cmd + Z / Cmd + Y）[/b]：撤销 / 重做
+[*][b]Esc[/b]：重置当前绘制，再次按下退出工具
+[/list]
+
+[h2]依赖与兼容性[/h2]
+[list]
+[*][b]Unified UI (UUI)[/b]：模组已内置 [i]UnifiedUILib.dll[/i]。若已订阅 Unified UI，会自动接入 UUI 统一工具栏并支持按键冲突管理；未安装 UUI 时也可通过独立按钮使用。
+[*][b]扩展地图[/b]：兼容原版 9/25 格及 81 Tiles 等可建造区域扩展模组。
+[*][b]界面语言[/b]：当前游戏内悬浮面板以简体中文为主（部分全局设置项含中英双语标签）。
+[*][b]开源仓库[/b]：[url=https://github.com/lilyjem/GridRoadBuilder]https://github.com/lilyjem/GridRoadBuilder[/url]
+[/list]
+
+[hr][/hr]
+
+[h1]Grid Road Builder (v0.9.0) — English[/h1]
+An interactive Cities: Skylines 2-style grid road builder for [b]Cities: Skylines (CS1)[/b]. Draw rotated rectangular grids in 3 clicks, clip grids inside polygons, auto-fill road enclosures, customize 3-tier road hierarchies and street layouts, auto-connect to existing curved or one-way roads, adapt terrain and water pipes, preview zoning/costs/upkeep, and safely undo or redo every build.
+
+[h2]Key Features[/h2]
+[list]
+[*][b]3-Point Rotated Grid & Continuous Expansion[/b]: Click Origin (A) → Direction & Length (B) → Width (C) to build; choose between Free, Whole-Block Snap, and Even-Split modes; lock exact dimensions or row/column counts, swap axes, and expand seamlessly from adjacent grid edges.
+[*][b]Polygon Clipping & Enclosure Auto-Fill[/b]: Draw arbitrary polygons to trim internal grids, or click inside existing road-enclosed blocks to auto-fill streets and zones.
+[*][b]Street Layouts[/b]: Standard Grid, Staggered T-Junction, Herringbone, and Low-Density Cul-de-sac layouts.
+[*][b]3-Tier Hierarchy & One-Way Support[/b]: Independent Arterial / Collector / Local roads with collector spacing and junction intervals; independent toggles for all 4 perimeter sides; one-way direction preview and alternating one-way grids; road picker with search, cross-save favorites, and map eyedropper.
+[*][b]Smart Auto-Connect & Road Reuse[/b]: Splits existing roads along their actual cubic Bezier curves while preserving tangents, one-way flags, custom names, trees, zoning orientation, and yield signs; reuses existing overlapping road spans; supports 81 Tiles and expanded buildable areas.
+[*][b]Terrain Adaptation & Water Pipes[/b]: Configurable max/target slope and bridge clearance for automatic ground/elevated/bridge road variants; optional automatic underground water pipe layout along the grid.
+[*][b]Auto-Zoning & Pre-Build Zone Preview[/b]: Calculates optimal block spacing dynamically from road widths; supports single-zone, mixed-ratio, or road-tier priority zoning with reserved open space; previews zone colors, usable cells, and full 4-deep lots while protecting existing outside lots.
+[*][b]Locked Preview & Local Edit Mode[/b]: Lock the preview to toggle individual segments and road frontages before committing.
+[*][b]Presets & Block Templates[/b]: Built-in common block templates plus save, load, save-as, and delete for custom presets.
+[*][b]Smooth Performance & Safe Transactions[/b]: Spatial indexing eliminates full-city scans during preview; batched execution with progress and cancel support for large grids; accurate upfront cost and weekly upkeep preview; automatic full rollback on failure plus multi-step Undo and Redo.
+[/list]
+
+[h2]Controls & Shortcuts[/h2]
+[list]
+[*][b]Ctrl + Shift + G[/b]: Toggle tool (customizable via Unified UI)
+[*][b]Left-Click[/b]: Place Origin A / lock Length & Angle B / confirm Width & build (or place polygon vertices)
+[*][b]Right-Click[/b]: Step back / cancel active batch
+[*][b]Hold Shift[/b]: Angle snapping (default 15°, configurable 1°–90° in Mod Options)
+[*][b]Hold Alt[/b]: Temporarily bypass road & block snapping
+[*][b]Hold Ctrl[/b]: Temporarily snap to whole blocks
+[*][b]Hold Space[/b]: Inspect conflict details near cursor
+[*][b]Enter[/b]: Confirm polygon / enclosure / locked preview edits
+[*][b]Ctrl + Z / Ctrl + Y (Cmd + Z / Cmd + Y on macOS)[/b]: Undo / Redo
+[*][b]Esc[/b]: Reset active draft, or exit tool when idle
+[/list]
+
+[h2]Dependencies & Notes[/h2]
+[list]
+[*][b]Unified UI (UUI)[/b]: Bundles [i]UnifiedUILib.dll[/i] — automatically docks into Unified UI if installed, or provides a standalone button if not.
+[*][b]Language Note[/b]: The in-game panel UI is currently primarily in Simplified Chinese (key Mod Options include bilingual labels).
+[*][b]Source Code[/b]: [url=https://github.com/lilyjem/GridRoadBuilder]https://github.com/lilyjem/GridRoadBuilder[/url]
+[/list]
+
+[hr][/hr]
+
+[h2]更新日志 / Change Notes (v0.9.0)[/h2]
+[code]
+v0.9.0
+- 新增三点矩形（自由 / 整街区吸附 / 等距均分）、固定行列/尺寸与连续扩建
+- 新增多边形边界裁剪与已有道路围合区域自动填充
+- 新增交错 T 型、鱼骨形与低密度尽头路布局
+- 新增三级路网（主干道/次干道/支路）、四边外围独立开关与交替单行网格
+- 新增道路搜索、收藏、地图吸管、常用布局预设保存/加载
+- 完善已有道路曲线拆分、区间复用、让行标记/路名/行道树/分区方向保留及安全撤销重做
+- 新增空间索引、大网格分批建造、每周维护费估算、地下水管与锁定预览局部编辑
+- 通过全部 255 项核心自动化测试与实机存档验收
+[/code]
