@@ -113,6 +113,10 @@ dotnet run -c Release --project benchmarks/SpatialQueries
 
 欢迎通过 [GitHub Issues](https://github.com/lilyjem/GridRoadBuilder/issues) 提交 Bug 反馈或功能建议。提交问题时请尽量附上游戏版本、模组列表（如 81 Tiles / UUI 等）及复现步骤。
 
+### 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。
+
 ---
 
 ## English
@@ -216,3 +220,7 @@ The script runs the full unit test suite, builds the Release mod assembly, and c
 ### Feedback & Issues
 
 Bug reports and feature requests are welcome via [GitHub Issues](https://github.com/lilyjem/GridRoadBuilder/issues). Please include your game version, relevant mods (e.g., 81 Tiles, Unified UI), and reproduction steps when reporting an issue.
+
+### License
+
+This project is licensed under the [MIT License](LICENSE).
